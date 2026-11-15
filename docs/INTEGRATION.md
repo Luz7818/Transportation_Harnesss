@@ -135,7 +135,7 @@ with httpx.Client(base_url=BASE,
 
 ## 6. OpenAPI 与代码生成
 
-- 规范文件:仓库内 `docs/openapi.json`(OpenAPI 3.1,29 路径,按
+- 规范文件:仓库内 `docs/openapi.json`(OpenAPI 3.1,31 路径,按
   auth/metadata/analysis/cases/eval/reports/llm/settings 分组),由
   `python scripts/export_openapi.py` 重新生成;
 - Postman/Apifox:Import → 选择该 JSON,即可获得全部端点的可调试集合;

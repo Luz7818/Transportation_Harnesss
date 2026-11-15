@@ -50,7 +50,7 @@ Windows 下输出 `{'evalsets\\evalset_scenario_rain.json': 3, 'evalsets\\evalse
 
 场景化评测的价值在于**同一份管线跑不同评测集**：例如
 `python scripts/run_eval.py --version v0 --evalset evalset_scenario_rain` 得到 `0/3`，
-而 v0 在主评测集上是 `1/13` —— 两个视角暴露的是不同的弱点。
+而 v0 在主评测集上是 `1/15` —— 两个视角暴露的是不同的弱点。
 
 ## 和谁打交道
 

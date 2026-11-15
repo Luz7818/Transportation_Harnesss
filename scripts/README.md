@@ -16,7 +16,7 @@
 | `verify.py` | 端到端不变量校验（CI 的第三步） | 不写（只读 `reports/` 判断归档是否齐） | 断言种子行为冻结、通过集单调不减、v2 关键数值与降级、归档存在；新沉淀用例只给 WARN（但见「注意」） |
 | `backup.py` | 评测资产一键打包 zip | `backups/harness_backup_<时间>.zip`（`backups/` 已 gitignore） | 收 `cases/`、`evalsets/`、`reports/`、`pipeline/data/`，跳过 `__pycache__` |
 | `export_openapi.py` | 离线导出 FastAPI 的 OpenAPI 3.1 规范(含三种安全方案声明) | `docs/openapi.json`(默认,可用 `--out` 改写别处) | 无需任何环境变量:安全方案在 `webapp/app.py` 的 `_openapi_schema` 里显式声明 |
-| `generate_pwa_icons.py` | 从 `webapp/static/assets/icon.svg` 栅格化 PWA 图标四件套，并内联组合 `logo-lockup.svg`、`banner.svg` | `webapp/static/assets/` 下 4 个 PNG + 2 个 SVG（都入库） | 需要 `resvg-py`（不在 `requirements*.txt` 里，属可选工具链）；缺它直接退出并给安装提示 |
+| `generate_pwa_icons.py` | 从 `webapp/static/assets/icon.svg` 栅格化 PWA 图标四件套，并内联组合 `logo-lockup.svg`、`banner.svg` | `webapp/static/assets/` 下 4 个 PNG + 2 个 SVG（都入库） | 需要 `resvg-py`（不在 `pyproject.toml` 依赖里，属可选工具链）；缺它直接退出并给安装提示 |
 | `check_release.py` | 发布一致性断言(CI 第四步):版本号四处同步 + `docs/openapi.json` 无漂移 | 不写(只读) | 任一断言失败退出码 1;`__init__.py` 的版本直接读源码文件,不经 import(环境里可能装着旧包) |
 | `probe_live.py` | 线上只读探针:`GET $LIVE_HEALTH_URL`,断言在线且 `default_credentials=false` | 不写(只读,不携带凭据) | 服务地址从环境变量读,不入库;失败退出码 1,给 GitHub Actions 的 Live Probe 用 |
 | `import_dataset.py` | 数据集摄取 CLI:读 CSV/JSON → 校验 → 原子写数据集(「新数据源」扩展点的落地面,见 ARCHITECTURE.md §10) | `pipeline/data/<name>.json`(幂等覆盖) | `--source` 必填,写 `source` 与 `captured_at` 溯源字段;schema 按现有合法资产(segments 可空、scenario 可选、volume 可 null、有路段时 8 字段必填非负、segment_id 唯一);校验失败退出码 2 并逐条报具体字段;复用 `storage._safe_name`/`_write_json` |
@@ -101,7 +101,7 @@ python scripts/export_openapi.py
 
 ```
 OpenAPI 3.1.0 -> docs\openapi.json
-路径数:29;分组:analysis, auth, cases, eval, llm, metadata, pages, reports, settings
+路径数:31;分组:analysis, auth, cases, eval, llm, metadata, pages, reports, settings
 导入指引:Postman/Apifox -> Import -> 该 JSON 文件
 ```
 

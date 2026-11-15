@@ -1,6 +1,6 @@
 # tests/ —— 测试与隔离夹具
 
-> 用途：说明 212 个用例分布在哪、夹具如何隔离副作用、加测试该照哪个样子写。
+> 用途：说明 237 个用例分布在哪、夹具如何隔离副作用、加测试该照哪个样子写。
 
 评测系统自己先要可信，所以这里覆盖到三层：
 数据结构与存储的单元断言、判分与管线的算法断言、走真实鉴权流程的接口断言，
@@ -9,7 +9,7 @@
 跑法（`python -m pytest` 与裸 `pytest` 都可用，靠 `pyproject.toml` 的 `pythonpath = ["."]`）：
 
 ```bash
-python -m pytest -q                            # 全部,预期 212 passed
+python -m pytest -q                            # 全部,预期 237 passed
 python -m pytest tests/test_webapp.py -q       # 只跑某个文件
 python -m pytest tests/test_judge.py -q -k metric   # 只跑匹配的用例
 python -m pytest --collect-only -q             # 只看分布
@@ -20,14 +20,15 @@ python -m pytest --collect-only -q             # 只看分布
 | 文件 | 例数 | 覆盖什么 |
 | --- | --- | --- |
 | `test_settings_api.py` | 37 | `/api/settings` 准入（默认拒绝、本机直连 vs 会话、机器令牌不算）、密钥掩码、原子写与「重启才生效」边界、`SETTING_SPECS` 单测 |
-| `test_webapp.py` | 39 | 三种凭据各自的通行路径、401/429、评测集选择、用例生命周期、评测与自进化端点、路径穿越被拒、`/` 与 `/help` 可服务、checks 级差分 |
+| `test_webapp.py` | 47 | 三种凭据各自的通行路径、401/429、评测集选择、用例生命周期、评测与自进化端点、路径穿越被拒、`/` 与 `/help` 可服务、checks 级差分、`TestProbes` 拨测三件套（`/healthz` 存活 / `/readyz` 就绪 200 与 503） |
 | `test_llm.py` | 30 | Runtime 配置/缓存/审计/JSON 容错、LLMJudge 打分与故障降级、草稿工作流、诊断工作流与幻觉过滤、API 全链路（全程离线 Mock） |
-| `test_auth.py` | 17 | PBKDF2 哈希、旧哈希透明升级、登录限流与锁定剩余秒数、HMAC 令牌签发/校验/过期 |
+| `test_auth.py` | 19 | PBKDF2 哈希、旧哈希透明升级、改密下限与用户名白名单、登录限流与锁定剩余秒数、HMAC 令牌签发/校验/过期 |
 | `test_judge.py` | 14 | 每种 `checks.type` 的判分语义与 `CompositeJudge` 路由（含无 judge 支持时的失败） |
-| `test_versions.py` | 19 | v0 已知缺陷的负断言、v1/v2 的分级与数值行为、空数据与缺数据降级 |
+| `test_versions.py` | 24 | v0 已知缺陷的负断言、v1/v2/v3 的分级与数值行为（含 v3 排队回溢升级带与建议文案 `TestAdvice` 断言）、空数据与缺数据降级 |
 | `test_storage.py` | 9 | 名称白名单与路径安全、沉淀/删除与评测集清单一致性、原子写 |
 | `test_pwa.py` | 7 | `/sw.js` 从根路径提供、页面注册 SW、manifest 可安装字段、图标尺寸与 maskable 不透明（用 `Pillow`） |
-| `test_sdk.py` | 13 | 线程内真起 uvicorn（随机空闲端口）走 SDK → TCP → 中间件 → 端点 → 判分的完整链路，含 CLI 退出码 |
+| `test_import_dataset.py` | 7 | 数据集摄取 CLI：CSV/JSON 校验、原子写、溯源字段、失败退出码 2（夹具把 `DATA_DIR` 指到临时目录） |
+| `test_sdk.py` | 16 | 线程内真起 uvicorn（随机空闲端口）走 SDK → TCP → 中间件 → 端点 → 判分的完整链路，含 CLI 退出码 |
 | `test_evolve.py` | 7 | 自进化闭环：逐轮提升、无回归、归档齐全（在临时目录跑真数据） |
 | `test_report.py` | 5 | 差分容错（评测集扩充后不 KeyError）、payload、Markdown 渲染 |
 | `test_activity.py` | 4 | 活动流聚合、时间归一排序、limit 钳制、草稿注入 |
@@ -41,9 +42,9 @@ python -m pytest --collect-only -q             # 只看分布
 | 文件 | 干什么 | 备注 |
 | --- | --- | --- |
 | `conftest.py` | 全部共享夹具与测试凭据 | 见下节 |
-| `fixtures/cases/<标签>/<case_id>.json` | 冻结的种子资产快照（17 个文件；生产 `cases/` 现为 18 条，快照不含 `结论缺失/rc-0015`） | 测试的唯一用例来源，改动会影响 212 例的断言基线 |
+| `fixtures/cases/<标签>/<case_id>.json` | 冻结的种子资产快照（17 个文件；生产 `cases/` 现为 18 条，快照不含 `结论缺失/rc-0015`） | 测试的唯一用例来源，改动会影响 237 例的断言基线 |
 | `fixtures/evalsets/*.json` | 与快照配套的清单（`evalset_v1` 13 条、`evalset_scenario_rain` 3 条） | 快照多出的 `rc-0014` **不在**清单里，用于断言「沉淀后编号递增且自动入集」 |
-| `test_*.py` | 上表 16 个测试文件 | 命名固定 `test_<模块>.py`，`testpaths = ["tests"]` |
+| `test_*.py` | 上表 17 个测试文件 | 命名固定 `test_<模块>.py`，`testpaths = ["tests"]` |
 
 ## 子目录
 
@@ -63,8 +64,8 @@ python -m pytest --collect-only -q             # 只看分布
 - **下游**：CI 矩阵里 Python 3.11 / 3.12 各跑一次 `pytest`（在 `ruff check .` 之后、`python scripts/verify.py` 之前，
   复核：`cat .github/workflows/ci.yml`）、[AGENTS.md](../AGENTS.md) 的「当前状态」表（测试数与分布以那里为单一口径），
   以及改动者本人的回归判据。
-- **改这里之后要跑**（都在仓库根执行）：`python -m pytest` 末行 `212 passed`。总数复核用
-  `python -m pytest -o addopts="" --collect-only -q` → 末行 `212 tests collected`；`-o addopts=""` 不能省，
+- **改这里之后要跑**（都在仓库根执行）：`python -m pytest` 末行 `237 passed`。总数复核用
+  `python -m pytest -o addopts="" --collect-only -q` → 末行 `237 tests collected`；`-o addopts=""` 不能省，
   否则 `pyproject.toml` 里那条 `-q` 会叠成 `-qq`，只剩每文件计数与一行圆点、看不到统计行。
 
   ```bash
@@ -80,11 +81,11 @@ python -m pytest --collect-only -q             # 只看分布
 - **`fixtures/cases/结论缺失/rc-0015.json` 不在快照里，这是快照与生产库的关键差异**（核对，在仓库根执行：
   `python -X utf8 -c "import glob,os;f={os.path.basename(p) for p in glob.glob('tests/fixtures/cases/*/*.json')};c={os.path.basename(p) for p in glob.glob('cases/*/*.json')};print(sorted(c-f),len(f),len(c))"` → `['rc-0015.json'] 17 18`）。
   快照里最大序号是 `rc-0014`（两个 fixture 清单都不引用它，`grep -c rc-0014 tests/fixtures/evalsets/*.json` → 都是 `0`），
-  而沉淀取「当前最大 `rc-` 序号 +1」（`webapp/app.py:485-488`）：有这条边界，测试里沉淀出的是 `rc-0015`；
+  而沉淀取「当前最大 `rc-` 序号 +1」（`webapp/app.py:615-617`）：有这条边界，测试里沉淀出的是 `rc-0015`；
   若把生产库的 `rc-0015` 拷进快照，测试沉淀会变成 `rc-0016`、断言失败。别为「对齐」拷进 `fixtures/`，也别当冗余删。
 - **不要把 `fixtures/` 当 `cases/` 的镜像去同步**。加一条 fixture 用例会同时改变 `verify.py` 的 `SEED_CASE_IDS`
   口径与两个清单的条数，那是跨目录契约（见 [scripts/README.md](../scripts/README.md) 的「别动」）。
-- **`pyproject.toml:54` 的 `pythonpath = ["."]` 不在本目录，但删了它本目录全灭**：裸 `pytest` 不进当前目录，
+- **`pyproject.toml:69` 的 `pythonpath = [".", "sdk"]` 不在本目录，但删了它本目录全灭**：裸 `pytest` 不进当前目录，
   收集期一律 `ModuleNotFoundError: No module named 'harness'`、退出码 2（核对：`grep -n pythonpath pyproject.toml`）。
   别改用 `conftest.py` 里 `sys.path.insert` 单点兜底——`conftest.py` 自己也要先被导入。
 - **两个 autouse 夹具不能删**（`tests/conftest.py:42` 的 `_reset_login_guard`、`:50` 的 `_hermetic_dotenv`，
@@ -123,5 +124,5 @@ python -m pytest --collect-only -q             # 只看分布
   `webapp/auth.json`）；原因与绕开办法写在 [AGENTS.md](../AGENTS.md) 的「已知坑」。
 - `tests/test_pwa.py` 需要 `Pillow`（在 `pyproject.toml` 的 `[dev]` 组），`tests/test_sdk.py` 需要
   已 `pip install ./sdk`：两者都是「干净环境必须显式装、胖环境看不出缺」的依赖，CI 里已各占一步。
-- 全量在本机 40–50 秒（两次实测 `in 39.92s` 与 `in 49.64s`，复核：`python -m pytest` 末行；耗时随机器负载变，
+- 全量耗时随机器负载浮动很大（历史实测 `in 15.58s`、`in 62.9s`、`in 97.63s`，复核：`python -m pytest` 末行；
   别把它当断言），大头是 SDK 那个真起 uvicorn 的模块级夹具。

@@ -29,7 +29,9 @@
 
 - 版本号四处同步（根 `pyproject.toml`、`sdk/pyproject.toml`、`sdk/harness_client/__init__.py`、
   FastAPI version 参数），由 `check_release.py` 断言进 CI。
-- tag 命名 `v主.次.补`；Release 附 SDK wheel（待办，见 `TODO.md`）。
+- tag 命名 `v主.次.补`；Release 附 SDK wheel —— v2.2.0 / v2.2.1 已发布并附 wheel + sdist
+  （复核：GitHub Releases 页或 `curl https://api.github.com/repos/Luz7818/Transportation_Harnesss/releases`），
+  后续版本随发随传（发布操作记录见 `TODO.md` 任务 2）。
 - 版本演进记录：`HISTORY.md`（从 2.0.0 起向前记录）。
 
 ## commit message

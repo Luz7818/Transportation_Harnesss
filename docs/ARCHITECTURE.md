@@ -72,8 +72,8 @@ Python SDK、CLI 四个客户端，默认全程离线确定性（LLM 走 Mock）
 | `miniprogram/` | 微信小程序 | 4 Tab + 5 二级页，统一 Bearer 会话令牌 |
 | `tests/` | 测试 | `conftest.py` 把资产目录与 `.env`、`auth.json` 全隔离到临时目录 |
 | `docs/` | 人读参考 | `API.md`、`INTEGRATION.md`、`LLM.md`、`DEPLOY.md`、`openapi.json`（生成物）、`images/` |
-| `Dockerfile` / `docker-compose.yml` | 部署 | 非 root（UID 1000）、`/api/health` 健康检查、四个数据卷 |
-| `.github/workflows/` | CI 与探针 | `ci.yml`（ruff + pytest + verify + check_release）；`probe.yml` 每天只读探线上健康 |
+| `Dockerfile` / `docker-compose.yml` | 部署 | 非 root（UID 1000）、`/readyz` 健康检查（就绪；`/healthz` 存活、`/api/health` 全量诊断）、六个数据卷 |
+| `.github/workflows/` | CI | `ci.yml`（ruff + pytest + verify + check_release）；线上探针 workflow `probe.yml` 已随线上服务下线撤除（2026-10-06），`scripts/probe_live.py` 保留供复活部署 |
 
 ## 鉴权事实（照 `webapp/app.py` 的 `auth_middleware` 写，不要凭印象改）
 
@@ -242,7 +242,7 @@ Runtime 统一负责配置/JSON 输出/重试/缓存/审计;未配置 Key 自动
 
 ## 已知架构问题
 
-- 版本只有三个,且都是"事后重写"的样例;harness 只负责验证与守回归,不自动生成新版本。
+- 版本只有四个(v0~v3),且都是"事后重写"的样例;harness 只负责验证与守回归,不自动生成新版本。
 - 建议文案的可执行性短板已按数据据点化修(`_advice` 按升级带/严重程度差异化,引用实测值
   与具名分流落点,见 `docs/LLM.md`);真实模型复验因端点配额耗尽待执行(此前判 0.70 恰在
   阈值,Mock 判 1.0 掩盖了它)。

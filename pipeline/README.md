@@ -31,8 +31,11 @@
 → `{'base': 10, 'empty': 0, 'evening_peak': 10, 'incident': 10, 'missing_volume': 11, 'rain_peak': 10}`。
 
 读它的只有 `harness/storage.py` 的 `DATA_DIR`（`load_dataset()` 按名取文件、`list_datasets()` 遍历 glob），
-`webapp/app.py:330` 的「未知数据集」报错也用它列可选项；**仓库里没有任何代码写这个目录**——它是手工维护的资产
-（复核，在仓库根执行：`grep -rn "DATA_DIR" --include=*.py . | grep -v __pycache__` → 4 行，全是读）。
+`webapp/app.py:407` 的「未知数据集」报错与 `:470` 的 `/readyz` 检查也用它；**唯一的写通道是
+`scripts/import_dataset.py` 的数据集摄取 CLI**（校验 + 原子写,2.3.0 起的「新数据源」扩展点）——
+除此之外它是手工维护的资产
+（复核，在仓库根执行：`grep -rn "DATA_DIR" --include=*.py . | grep -v __pycache__` → 12 行,
+写只有 `scripts/import_dataset.py:228` 一处）。
 `python scripts/backup.py` 会把它与 `cases/`、`evalsets/`、`reports/` 一起打包。字段与口径见下一节。
 
 ## 数据集格式
@@ -63,6 +66,7 @@
 | v0 | 只看 `speed` 四档 | `round(volume / capacity_per_lane)`，漏乘车道数且取整 | `(speed - ffs) / ffs`，方向写反 | 直接崩溃（`TypeError` / `ZeroDivisionError`） | 无 | 有效路段简单平均 |
 | v1 | V/C 五级（0.4/0.6/0.8/1.0） | `volume / (capacity_per_lane × lane_count)`，2 位小数 | `max(0, (ffs - speed) / ffs)` | 标「数据缺失」并从聚合剔除 | 每个拥堵/严重拥堵路段一条 | 有效路段平均 |
 | v2 | 同 v1 + 边界升级（V/C∈[0.75,0.8) 且速度比<0.35 → 拥堵） | 同 v1 | 同 v1 | 同 v1，空输入返回空结果集、指数为 `null` | 同 v1 | 按流量加权，单点 V/C 以 1.2 封顶 |
+| v3 | 同 v2，升级带扩展（V/C∈[0.70,0.8) 且速度比<0.50 → 拥堵;v2 升级带是其子集,对既有场景只扩不缩） | 同 v1 | 同 v1 | 同 v1 | 同 v1（建议文案按升级带/严重度差异化,引用实测值） | 同 v1 |
 
 统一输出结构（所有版本一致，判分器只认这个）：
 

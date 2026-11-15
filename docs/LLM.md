@@ -142,7 +142,7 @@ python webapp/app.py
 
 **零新增依赖**:HTTP 用 stdlib `urllib`,无 openai SDK 锁定 —— 换供应商只改环境变量。
 
-**测试**:`tests/test_llm.py` 覆盖 27 个用例 —— Runtime 配置/缓存/审计/JSON 解析容错、
+**测试**:`tests/test_llm.py` 覆盖 30 个用例 —— Runtime 配置/缓存/审计/JSON 解析容错、
 LLMJudge 打分与故障降级、草稿工作流(编号递增/校验拒绝)、诊断工作流(分标签归因/
 全通过短路/幻觉过滤)、API 全链路(草稿 → 确认 → 入库 → 重复确认 409 / 非法等级 400)。
 全程离线 Mock,CI 无需密钥。

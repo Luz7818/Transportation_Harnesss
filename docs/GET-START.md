@@ -34,8 +34,8 @@ ruff --version
 ```
 
 ```
-0.141.1 0.52.4 0.28.1 12.0.0 8.3.5
-2.0.0
+0.141.1 0.52.4 0.28.1 12.3.0 8.3.5
+2.3.0
 ruff 0.16.7
 ```
 
@@ -67,7 +67,7 @@ PowerShell 用 `$env:AUTH_MODE="open"; python webapp/app.py`，Linux/macOS 用
 `AUTH_MODE=open python webapp/app.py`。看到这两行就是起来了：
 
 ```
-交通分析自进化 Harness -> http://127.0.0.1:8765(鉴权模式:open);/api/settings 未启用(设 SETTINGS_ENABLED=1 开启)
+交通分析自进化 Harness -> http://127.0.0.1:8765(鉴权模式:open);机器客户端可用 X-API-Token 访问;/api/settings 未启用(设 SETTINGS_ENABLED=1 开启)
 INFO:     Uvicorn running on http://127.0.0.1:8765 (Press CTRL+C to quit)
 ```
 
@@ -85,8 +85,8 @@ curl http://127.0.0.1:8765/api/health
 ```
 
 ```json
-{"status":"ok","app_version":"2.0.0","auth_mode":"open","default_credentials":true,
- "versions":["v0","v1","v2"],"case_count":16,"evalset_count":2}
+{"status":"ok","app_version":"2.3.0","auth_mode":"open","default_credentials":false,
+ "versions":["v0","v1","v2","v3"],"case_count":18,"evalset_count":2,"report_count":18}
 ```
 
 `case_count`/`report_count` 会随沉淀与运行增长;`default_credentials` 是
@@ -129,24 +129,33 @@ python scripts/run_eval.py --version v0
 真实输出（末行是归档报告路径）：
 
 ```
-[v0] 评测集 evalset_v1:1/13 通过(7.7%),耗时 3.04 ms
+[v0] 评测集 evalset_v1:1/15 通过(6.7%),耗时 4.65 ms
 case       标签       结果     得分     说明
 rc-0001    阈值错误     FAIL   0.0    期望「拥堵」,实际「严重拥堵」; 期望 0.91±0.01,实际 2
+rc-0002    阈值错误     FAIL   0.0    期望「缓行」,实际「拥堵」
+rc-0003    阈值错误     FAIL   0.5    期望「严重拥堵」,实际「拥堵」
+rc-0004    指标计算错误   FAIL   0.0    期望 0.85±0.01,实际 5
 rc-0005    指标计算错误   FAIL   0.0    期望 0.64±0.02,实际 -0.64
 rc-0006    健壮性      FAIL   0.0    管线崩溃; 管线崩溃,无法判分:TypeError: unsupported operand type(s) for /: 'NoneType' and 'int'
+rc-0007    结论缺失     FAIL   0.0    缺少处置建议: S-02, S-03, S-05, S-06, S-10, S-11
+rc-0008    精度问题     FAIL   0.0    期望 1.01±0.005,实际 4
+rc-0009    边界处理     FAIL   0.0    期望「拥堵」,实际「严重拥堵」
+rc-0010    指标计算错误   FAIL   0.0    期望 0.7944±0.005,实际 2.2
+rc-0011    阈值错误     FAIL   0.0    期望「基本畅通」,实际「畅通」
 rc-0012    健壮性      FAIL   0.0    管线崩溃; 管线崩溃,无法判分:ZeroDivisionError: division by zero
 rc-0013    回归保护     PASS   1.0
-...
+rc-0014    边界处理     FAIL   0.5    期望 0.76±0.01,实际 2
+rc-0015    结论缺失     FAIL   0.667  期望 0.72±0.01,实际 4
 
 JSON 报告 -> reports\report_v0_<时间>.json
 ```
 
-看到什么算对：`1/13 通过(7.7%)`，且唯一通过的是 rc-0013（回归保护用例）。
-`--version v2` 则应得到 `13/13 通过(100.0%)`。参数：
+看到什么算对：`1/15 通过(6.7%)`，且唯一通过的是 rc-0013（回归保护用例）。
+`--version v2` 则应得到 `13/15 通过(86.7%)`（v3 是 `15/15 通过(100.0%)`）。参数：
 
 | 参数 | 作用 | 常用值 |
 | --- | --- | --- |
-| `--version` | 必填，只能是已登记版本 | `v0` / `v1` / `v2` |
+| `--version` | 必填，只能是已登记版本 | `v0` / `v1` / `v2` / `v3` |
 | `--evalset` | 评测集名（`evalsets/` 下的文件名） | `evalset_v1`（默认）、`evalset_scenario_rain` |
 | `--md` | 额外出 Markdown 报告 | 需要贴给别人看时加 |
 
@@ -242,15 +251,15 @@ curl -X POST http://127.0.0.1:8765/api/cases -H "Content-Type: application/json"
 真实响应（`case_id` 自动取当前最大 `rc-` 序号 +1；Windows 下 `saved` 用反斜杠）：
 
 ```json
-{"saved":"cases\\边界处理\\rc-0014.json","added_to_evalset":true,
- "case":{"case_id":"rc-0014","title":"解放西路(V/C 0.71)现场已排队回溢,应按「拥堵」预警",
+{"saved":"cases\\边界处理\\rc-0016.json","added_to_evalset":true,
+ "case":{"case_id":"rc-0016","title":"解放西路(V/C 0.71)现场已排队回溢,应按「拥堵」预警",
    "label":"边界处理","dataset_name":"base",
    "checks":[{"type":"classify","segment":"S-06","expected":"拥堵","tol":0.01,
               "field":null,"keywords":[],"min_score":0.7}],
-   "source":"网页提交","created_at":"2026-09-27T03:30:25","notes":"外业复核:…"}}
+   "source":"网页提交","created_at":"2026-11-15T12:25:59","notes":"外业复核:…"}}
 ```
 
-4. **确认它真的进了评测集**：`evalsets/evalset_v1.json` 的 `case_ids` 末尾应多出 `rc-0014`，
+4. **确认它真的进了评测集**：`evalsets/evalset_v1.json` 的 `case_ids` 末尾应多出 `rc-0016`，
    用例文件落在 `cases/<标签>/<case_id>.json`。「写文件 + 改清单」是同一把锁里的原子操作，
    不会出现用例存在而清单没更新。
 5. **重放它**：
@@ -260,13 +269,13 @@ python scripts/run_eval.py --version v2
 ```
 
 ```
-[v2] 评测集 evalset_v1:13/14 通过(92.9%)
-rc-0014    边界处理     FAIL   0.0    期望「拥堵」,实际「缓行」
+[v2] 评测集 evalset_v1:13/16 通过(81.2%)
+rc-0016    边界处理     FAIL   0.0    期望「拥堵」,实际「缓行」
 ```
 
 **这一步的"对"恰恰是出现一条 FAIL**：它说明评测集捕获了一个当前最佳版本还没满足的场景。
-接下来就是迭代 `pipeline/versions.py`：登记 `analyze_v3` 进 `PIPELINES`/`CHANGELOG`，
-再 `python -m harness.evolve --baseline v2` 增量验证新版本。
+接下来就是迭代 `pipeline/versions.py`：登记 `analyze_v4` 进 `PIPELINES`/`CHANGELOG`（照 v3 的先例），
+再 `python -m harness.evolve --baseline v3` 增量验证新版本。
 （`verify.py` 对这种新用例只给 WARN 不判失败的承诺见第 9 节最后一条 —— 某些新用例会让
 [2] 单调性检查直接 FAIL，原因和解法写在那里。）
 
@@ -344,7 +353,7 @@ harness-client eval --version v2
 `eval` 的真实输出形如：
 
 ```
-v2 于 evalset_v1:13/13 通过(100.0%)
+v2 于 evalset_v1:13/15 通过(86.7%)
 报告:report_v2_<时间>
 ```
 
@@ -418,7 +427,7 @@ python scripts/verify.py
 python scripts/check_release.py
 ```
 
-通过标准：`All checks passed!`、`199 passed`、末行 `VERIFY PASS`、末行 `RELEASE CHECK PASS`，
+通过标准：`All checks passed!`、`237 passed`、末行 `VERIFY PASS`、末行 `RELEASE CHECK PASS`，
 四条退出码都是 0。这四条就是 CI 的全部步骤；动了端点还要 `python scripts/export_openapi.py`
 重导规范并同步 `docs/API.md`、`webapp/static/help.html`、`sdk/`。各项改动对应跑什么，
 见 [AGENTS.md](../AGENTS.md) 的「改动后的验证」。

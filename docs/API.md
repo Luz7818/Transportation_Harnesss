@@ -272,7 +272,7 @@ case 沉淀、评测运行、自进化与 LLM 草稿聚合为倒序 feed,可选 
 
 ```jsonc
 [{"ts": "2026-09-16T03:28:47", "kind": "eval",    // case | eval | evolve | draft
-  "title": "评测 v2 → 100.0%", "detail": "13/13 通过 · evalset_v1",
+  "title": "评测 v2 → 86.7%", "detail": "13/15 通过 · evalset_v1",
   "tag": "v2", "ref": "report_v2_20260916T032847"}]
 ```
 
@@ -280,7 +280,7 @@ case 沉淀、评测运行、自进化与 LLM 草稿聚合为倒序 feed,可选 
 
 ```jsonc
 [{"evalset_id": "evalset_v1", "description": "由 8 月底线上反馈沉淀的 13 条 replaycase 组成(后追加 rc-0014/rc-0015,现 15 条)",
-  "created_at": "2026-08-31", "case_count": 13}]
+  "created_at": "2026-08-31", "case_count": 15}]
 ```
 
 ---

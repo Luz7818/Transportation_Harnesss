@@ -46,7 +46,7 @@ workflows / harness.CompositeJudge
 
 - **上游**：`webapp/app.py` 的 6 个 `/api/llm/*` 端点、`harness/judge.py` 的 `CompositeJudge`（懒加载 `LLMJudge`）、`miniprogram/pages/drafts`。
 - **下游**：`drafts/`、`llm_cache/`、`llm_runs.jsonl`；确认后的用例归 `cases/` 与 `evalsets/`。
-- **改完要跑**：`python -m pytest tests/test_llm.py -q`（27 例，全程离线 Mock）
+- **改完要跑**：`python -m pytest tests/test_llm.py -q`（30 例，全程离线 Mock）
   → 涉及端点再跑 `python -m pytest tests/test_webapp.py -q` 与 `python scripts/export_openapi.py`。
 
 ## 别动

@@ -97,15 +97,15 @@
 
 | 项 | 值 | 复核命令 |
 | --- | --- | --- |
-| 测试 | `231 passed`(本机实测 60–80 s 之间浮动,含真起 uvicorn 的 SDK 用例;耗时受机器负载影响,别当判据) | `python -m pytest` |
-| 测试分布 | 17 个文件共 231 例,最大 `test_webapp.py` 41 例、`test_settings_api.py` 37 例、`test_llm.py` 30 例 | `python -m pytest --collect-only -q` |
+| 测试 | `237 passed`(本机实测 15–100 s 之间浮动,含真起 uvicorn 的 SDK 用例;耗时受机器负载影响,别当判据) | `python -m pytest` |
+| 测试分布 | 17 个文件共 237 例,最大 `test_webapp.py` 47 例、`test_settings_api.py` 37 例、`test_llm.py` 30 例 | `python -m pytest --collect-only -q` |
 | 静态检查 | `All checks passed!`,退出码 0 | `ruff check .` |
 | 端到端校验 | `VERIFY PASS`,退出码 0;雨天评测集同样 PASS | `python scripts/verify.py` |
 | 发布一致性 | `RELEASE CHECK PASS`:版本四处一致 + `docs/openapi.json` 与 app 当前 schema 逐键一致(31 路径) | `python scripts/check_release.py` |
 | API 面 | `/api/*` 31 个操作(27 条路径),另有 3 条页面路由 + 2 条拨测路由(`/healthz` 存活 / `/readyz` 就绪,免鉴权,不在 `/api/*` 口径内) | `python -c "import json;s=json.load(open('docs/openapi.json',encoding='utf-8'));print(len(s['paths']),sum(len(v) for v in s['paths'].values()))"` |
 | SDK 面 | 30 个公开方法(含 `close`),其中 29 个对应 API 操作 —— `/api/settings` 的 GET/PUT 与拨测端点 `/healthz` `/readyz` 刻意不接(前者默认关闭;后者面向编排器/拨测器,SDK 的 `health()` 继续对应 `/api/health` 全量诊断) | `python -c "import ast;print(len([n for n in ast.walk(ast.parse(open('sdk/harness_client/client.py',encoding='utf-8').read())) if isinstance(n,ast.FunctionDef) and not n.name.startswith('_')]))"` |
 | 评测资产 | 18 条 replaycase(8 个标签目录)、2 个评测集(15 + 3 条)、6 个数据集、`reports/` 归档随运行增长 | `python -c "import glob;print(len(glob.glob('cases/*/*.json')),len(glob.glob('evalsets/*.json')),len(glob.glob('pipeline/data/*.json')),len(glob.glob('reports/*')))"` |
-| 得分轨迹 | evalset_v1:v0 1/13 → v1 11/13 → v2 13/13;evalset_scenario_rain:0/3 → 2/3 → 3/3 | `python scripts/verify.py` |
+| 得分轨迹 | evalset_v1:v0 1/15 → v1 11/15 → v2 13/15 → v3 15/15;evalset_scenario_rain:0/3 → 2/3 → 3/3 → 3/3 | `python scripts/verify.py` |
 | CI | 两条矩阵 job:`test (3.11)`、`test (3.12)`;当前分支 HEAD 的徽章为 `passing`(复核见右)。本机没有 `gh`,但徽章与 Actions 接口对**公开仓都免认证**;要提交号与耗时再用 `/actions/runs`(匿名限 60 次/小时/IP,别拿它轮询) | `python -c "import urllib.request as u;b=u.urlopen(u.Request('https://github.com/Luz7818/Transportation_Harnesss/workflows/CI/badge.svg',headers={'User-Agent':'Mozilla/5.0'}),timeout=30).read().decode();print('passing' in b)"` 应为 `True`;步骤清单见 `.github/workflows/ci.yml` |
 | CI 步骤 | `ruff check .` → `pytest` → `python scripts/verify.py` → `python scripts/check_release.py`,另装 `pip install -e .[dev]`（requirements 已并入 pyproject 单源）与 `pip install ./sdk` | `cat .github/workflows/ci.yml` |
 | 线上服务 | **已下线**（2026-10-06 决策）：TCP 8765 自 10-02 起连续失联 6 天,本机无主机访问渠道,每日探针连败失去信号价值。已撤 `probe.yml` 与 README 徽章;`scripts/probe_live.py` 保留(复活时本地探测用)。复活路径见 [DEPLOY.md](docs/DEPLOY.md) 与 HISTORY 当日条目 | `git log --oneline -- "**/probe.yml"`(恢复点) |

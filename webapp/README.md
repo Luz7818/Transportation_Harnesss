@@ -24,7 +24,7 @@
 | `static/app-board.js` | 评测主线渲染：评测看板/版本对比/分析提交/进化回放/报告详情与快捷对比/全局快捷键 | 809 行 |
 | `static/app-manage.js` | 资产与辅助渲染：Case 管理/设置/AI 助手右栏 + 页签接线（`TASK_RENDERERS`/`renderers`）与 `boot()` 启动 | 683 行；接线表依赖前两个文件的渲染函数，**必须最后加载** |
 | `static/help.html` | 文档中心（`/help`，免登录）：核心概念、工作流、接口参考、错误码 | 内容与 `docs/API.md` 同构，改一份必须改另一份 |
-| `static/sw.js` | Service Worker：页面壳预缓存、`/static/*` stale-while-revalidate、`/api/*` network-first 回退缓存、非 GET 与 `/api/auth/*` 直连 | 必须从根路径提供（`GET /sw.js`），SW 作用域 = 脚本所在目录；缓存名带版本（当前 `harness-shell-v11` / `harness-api-v1`，壳内容变更须递增触发预缓存重建） |
+| `static/sw.js` | Service Worker：页面壳预缓存、`/static/*` stale-while-revalidate、`/api/*` network-first 回退缓存、非 GET 与 `/api/auth/*` 直连 | 必须从根路径提供（`GET /sw.js`），SW 作用域 = 脚本所在目录；缓存名带版本（当前 `harness-shell-v14` / `harness-api-v1`，壳内容变更须递增触发预缓存重建） |
 | `static/manifest.webmanifest` | PWA 清单：`start_url`/`scope` 为 `/`、`display: standalone`、4 个图标、2 个快捷方式（`/` 与 `/help`） | 可安装性字段由 `tests/test_pwa.py` 断言 |
 | `static/assets/` | 图标四件套（`icon.svg` 母版 + `icon-192/512.png` + `icon-maskable-512.png` + `apple-touch-icon-180.png`）、`logo-lockup.svg`、`banner.svg`、深浅纹理与背景 SVG | PNG 全套与两个 lockup/banner 由 `python scripts/generate_pwa_icons.py` 生成，不要手改 |
 
@@ -32,7 +32,7 @@
 
 | 子目录 | 负责 |
 | --- | --- |
-| `static/` | 零构建前端的根：9 个入口文件（`index.html` 270 行壳 + `tokens.css` 99 + `app.css` 1479 + `app-core/board/manage.js` 812/809/683 + `help.html` 1028 + `sw.js` 117 + `manifest.webmanifest` 35）加 `assets/` 的 11 个图标与背景（4 PNG + 7 SVG），共 20 个文件 |
+| `static/` | 零构建前端的根：9 个入口文件（`index.html` 270 行壳 + `tokens.css` 99 + `app.css` 1479 + `app-core/board/manage.js` 812/809/683 + `help.html` 1053 + `sw.js` 117 + `manifest.webmanifest` 35）加 `assets/` 的 11 个图标与背景（4 PNG + 7 SVG），共 20 个文件 |
 
 本目录唯一的二级目录（`__pycache__/` 已 gitignore）。规模核对（在仓库根执行：
 `python -X utf8 -c "import glob;print(len(glob.glob('webapp/static/*')),len(glob.glob('webapp/static/assets/*')))"` → `10 11`）。

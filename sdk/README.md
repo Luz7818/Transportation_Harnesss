@@ -37,7 +37,7 @@
 - **上游**：`webapp/app.py` 的 `/api/*`，机器可读契约是 `docs/openapi.json`（由 `python scripts/export_openapi.py` 生成）。
   本目录不 import 任何服务端模块，只按路径拼 HTTP（复核，在仓库根执行：
   `grep -rn "^from harness\|^from webapp\|^from pipeline" sdk/harness_client/*.py` → 无输出）。
-- **下游**：`tests/test_sdk.py`（13 例，线程内真起 uvicorn 走「SDK → TCP → 鉴权中间件 → 端点 → 判分」全链路）；
+- **下游**：`tests/test_sdk.py`（16 例，线程内真起 uvicorn 走「SDK → TCP → 鉴权中间件 → 端点 → 判分」全链路）；
   装包后的 `harness-client` 命令；外部脚本与 CI——`.github/workflows/ci.yml` 有一步 `pip install ./sdk` 就是为它。
 - **改这里之后要跑**（都在仓库根执行，先重装才生效）：
 
