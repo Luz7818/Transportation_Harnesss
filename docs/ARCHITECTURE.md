@@ -136,7 +136,9 @@ CompositeJudge                       按 spec.type 路由,无主 judge 支持时
 ```
 
 确定性规则能判的绝不交给模型;文本质量留给 LLM(`BaseJudge` 接口接入);判分器自身可测试
-（`tests/test_judge.py` 对每条规则语义都有断言）。
+（`tests/test_judge.py` 对每条规则语义都有断言）。判分器自身抛异常时（如手写 case 的
+`expected`/`tol` 类型笔误），`runner.run_case()` 把它转成该检查的失败结果 —— 明细以「判分器异常」
+开头并附规则摘要、同时落一行服务端日志 —— 一条坏规则不许中断整轮评测。
 
 ### 5. 存储与并发:评测资产是核心资产
 

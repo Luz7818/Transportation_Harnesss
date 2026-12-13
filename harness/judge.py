@@ -75,7 +75,9 @@ class RuleJudge(BaseJudge):
         if not isinstance(actual, Number):
             return CheckResult(spec.type, f"{spec.segment or '全局'}.{spec.field}", spec.expected, actual, False,
                                "指标缺失或非数值")
-        passed = abs(float(actual) - float(spec.expected)) <= spec.tol
+        # 1e-9 吸收二进制浮点误差:|0.79 - 0.78| 实为 0.010000000000000009,
+        # 直接比较会把恰好落在容差边界上的值判失败,进而改变 accuracy 与回归判定
+        passed = abs(float(actual) - float(spec.expected)) <= spec.tol + 1e-9
         return CheckResult(spec.type, f"{spec.segment or '全局'}.{spec.field}", spec.expected, actual, passed,
                            f"期望 {spec.expected}±{spec.tol},实际 {actual}")
 

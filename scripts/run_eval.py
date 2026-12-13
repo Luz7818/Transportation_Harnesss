@@ -26,6 +26,8 @@ def main() -> None:
 
     evalset = storage.load_evalset(args.evalset)
     cases = storage.load_evalset_cases(args.evalset)
+    if not cases:  # 空评测集不归档 0/0 报告(与 /api/eval/run 的 400 同一口径)
+        sys.exit(f"错误:评测集 {args.evalset} 为空")
     runner = ReplayRunner()
     er = runner.run_evalset(args.version, PIPELINES[args.version], evalset, cases)
 

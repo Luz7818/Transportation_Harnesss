@@ -17,8 +17,8 @@
 | `paths.py` | 项目根定位（全仓唯一）：源码模式按本文件位置向上找仓库根；exe 封装模式优先读启动器设的 `HARNESS_HOME` | `cases/`、`evalsets/`、`reports/`、`.env`、`static/` 都从这里出发；其余模块一律引用这里，不要自写 `Path(__file__)` 向上找（契约见 `../packaging/README.md`） |
 | `models.py` | 四个数据结构：`CheckSpec`（单条判分规则）、`ReplayCase`、`CaseResult`、`EvalResult` | 只有 `to_dict()`/`from_dict()`；`from_dict` 会丢弃未知字段，所以加字段是兼容的、改名不是 |
 | `storage.py` | 落盘读写：`cases/`（按标签分目录）、`evalsets/`、`pipeline/data/`、`reports/` | 原子写（临时文件 + `os.replace`）+ 进程锁 + 路径白名单 `_safe_name()`；`delete_case()` 同步清理所有评测集清单 |
-| `judge.py` | 判分器：`RuleJudge`（`classify`/`metric`/`no_crash`/`recommendations`/`congested_empty`）、`HeuristicJudge`（`conclusion_keyword`）、`CompositeJudge`（按 `spec.type` 路由）、`case_score()` | 路由不到 judge 时该检查判失败并写明「没有任何 judge 支持规则类型 X」；`LLMJudge` 在 `llm/judge.py`，懒加载、失败即退回纯规则 |
-| `runner.py` | `ReplayRunner`：逐用例加载数据集 → 跑管线 → 判分 → 汇总 `EvalResult`（总分、分标签统计、耗时） | 管线抛异常被吞成 `error` 字段并照常判分 —— 「崩溃」本身就是被测行为（`no_crash` 类用例） |
+| `judge.py` | 判分器：`RuleJudge`（`classify`/`metric`/`no_crash`/`recommendations`/`congested_empty`）、`HeuristicJudge`（`conclusion_keyword`）、`CompositeJudge`（按 `spec.type` 路由）、`case_score()` | 路由不到 judge 时该检查判失败并写明「没有任何 judge 支持规则类型 X」；`LLMJudge` 在 `llm/judge.py`，懒加载、失败即退回纯规则；`metric` 的容差比较带 1e-9 浮点余量（恰好落在边界上的值算通过）；判分器自身抛的异常不向外抛，由 `runner.run_case()` 转成该检查的失败结果 |
+| `runner.py` | `ReplayRunner`：逐用例加载数据集 → 跑管线 → 判分 → 汇总 `EvalResult`（总分、分标签统计、耗时） | 管线抛异常被吞成 `error` 字段并照常判分 —— 「崩溃」本身就是被测行为（`no_crash` 类用例）；数据集文件不存在/不可读时 `error` 统一记为「数据集不存在或不可读: 名称」，不带服务器绝对路径；判分器抛异常（如手写 case 的 `expected`/`tol` 类型笔误）只让该检查判失败：明细以「判分器异常」开头并附规则摘要（类型/路段/字段/期望/容差），同时落一行服务端日志，整轮评测照常走完 |
 | `report.py` | 报告：`build_payload()`（看板/对比用的 JSON）、`render_markdown()`（code-optimization 模板：基线 → 【优化版本】→ 最终总结）、`diff()` | `diff()` 只对两轮**共有**的用例判新通过/回归，评测集扩充过也不会误报 |
 | `evolve.py` | 自进化主流程 `run_evolution()` + CLI（`python -m harness.evolve`） | 基线 → 逐个登记版本验证 → 提升且无回归 → 收益 <5% 或全通过即停；上限 `EVOLVE_MAX_ROUNDS`（默认 2），未验证版本进 `pending_versions`；三份归档都在这儿写 |
 | `activity.py` | 看板「最近动态」的读模型：把用例沉淀、评测、自进化、AI 草稿聚合成倒序时间流 | 只读聚合，不引入新写入路径；草稿列表由调用方注入（保持不依赖 `llm/`）；`limit` 被钳在 1~50 |

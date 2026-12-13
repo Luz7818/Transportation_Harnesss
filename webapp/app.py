@@ -720,7 +720,7 @@ def api_llm_diagnose(body: DiagnoseBody) -> dict:
 
 def _load_evalset_or_404(name: str) -> tuple[dict, list]:
     try:
-        return storage.load_evalset(name), storage.load_evalset_cases(name)
+        evalset, cases = storage.load_evalset(name), storage.load_evalset_cases(name)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except FileNotFoundError as exc:
@@ -728,6 +728,9 @@ def _load_evalset_or_404(name: str) -> tuple[dict, list]:
         raise HTTPException(404, f"评测集不存在 {name!r}(可选:{known})") from exc
     except KeyError as exc:
         raise HTTPException(400, str(exc)) from exc
+    if not cases:  # 空评测集挡在 HTTP 边界,不归档 0/0 报告(harness 的 run_evalset 仍容忍空集)
+        raise HTTPException(400, f"评测集 {name} 为空")
+    return evalset, cases
 
 
 @app.post("/api/eval/run", tags=["eval"])

@@ -1,19 +1,31 @@
 /* Transportation Harness · 设计令牌(唯一事实源:色板/灰阶/圆角/动效曲线/阴影/焦点环)
    由 index.html <style> 拆出(2026-11-02,TH-04 无构建拆分第一批);改主题先改这里。
-   暗色覆盖与亮色逐键对仗;组件级语义令牌(令牌名见注释分组)同样只在此定义。 */
+   暗色覆盖与亮色逐键对仗;组件级语义令牌(令牌名见注释分组)同样只在此定义。
+   颜色对比度(文字 4.5:1、焦点环/图标等非文字 3:1)由 tests/test_tokens.py 逐格断言,改色值先过它。 */
 /* ================= 设计令牌 ================= */
 :root {
   --bg: #f4f5f8;
   --surface: #ffffff;
   --line: #e3e7f0;
   --line-2: #d2d8e8;
-  --t1: #131722; --t2: #3f4a63; --t3: #6a7590; --t4: #95a0b8;
+  /* 文字四级阶:t3 辅助 / t4 仅占位与禁用。两级都按「落在最浅的消费底上仍 ≥4.5:1」取值(亮色下限在 --chip-bg),
+     所以 t4 比常见的占位灰更深、离 t3 更近;改值先过 tests/test_tokens.py */
+  --t1: #131722; --t2: #3f4a63; --t3: #566180; --t4: #636e89;
   --primary: #4f46e5; --primary-h: #4338ca; --primary-soft: #eef1ff;
   --accent: #4f46e5;
-  --ok: #079455; --ok-soft: #e7f6ef;
+  --ok: #057a46; --ok-soft: #e7f6ef;
   --warn: #b54708; --warn-soft: #fef4e6;
   --bad: #b42318; --bad-soft: #feecea;
   --side-1: #10131f; --side-2: #181c2b;
+  /* 侧栏家族(两主题同值):侧栏在亮暗主题下都是深色,所以同 --side-1/--side-2 只在此定义一次、暗表不覆盖。
+     --side-text 导航项文字 | --side-label 导航分组标签 | --side-ico 导航图标 | --side-active-bg 激活项实色底 */
+  --side-text: #a5b0cc; --side-label: #7c86aa; --side-ico: #7c86aa; --side-active-bg: #2a2e5c;
+  /* 焦点环实色(2px outline 用;非文字,对 --surface/--bg ≥3:1)。--focus-side 是侧栏内的同款:亮主题
+     --primary 对侧栏只有 2.94/2.69,不够 3:1,故独立取值;侧栏两主题同为深色所以取值相同,仍按亮暗成对在暗表重复声明 */
+  --focus: #4f46e5; --focus-side: #818cf8;
+  /* 实色底上的前景字:--on-primary 实色主按钮 | --on-bad 危险按钮常态底上的字 | --bad-h 危险按钮的悬停底。
+     --on-bad 与 --bad-h 必须成对换:暗色危险按钮白字压 #f87171 仅 2.77,而暗字压旧悬停底 #912018 只有 2.17 */
+  --on-primary: #ffffff; --on-bad: #ffffff; --bad-h: #912018;
   --r-lg: 14px; --r-md: 10px; --r-sm: 8px;
   /* 动效令牌:强 ease-out 为 UI 默认;屏内移动/变形用 in-out;drawer 曲线用于面板推拉;
      spring 曲线用于「释放回弹」类 transform(悬停抬起/松开复位),只过冲一次即收敛 */
@@ -79,11 +91,12 @@ html[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0e111c; --surface: #151928; --surface-2: #1a1f30;
   --line: #262c44; --line-2: #323c58;
-  --t1: #e7ebf6; --t2: #c3cbe2; --t3: #919cb9; --t4: #606c8a;
+  --t1: #e7ebf6; --t2: #c3cbe2; --t3: #919cb9; --t4: #8a96b8;
   --primary: #818cf8; --primary-h: #a5b4fc; --primary-soft: rgba(129,140,248,.15);
   --ok: #34d399; --ok-soft: rgba(52,211,153,.13);
   --warn: #fbbf24; --warn-soft: rgba(251,191,36,.13);
   --bad: #f87171; --bad-soft: rgba(248,113,113,.13);
+  --on-primary: #0e111c; --on-bad: #0e111c; --bad-h: #fca5a5;   /* 危险按钮:暗色改深字压亮底,悬停底随之提亮 */
   --topbar-bg: rgba(11,16,30,.66);
   --thead-bg: #182032; --row-hover: #19223a; --row-line: #1f2942;
   --chip-bg: #1a1f30; --track: #262c44; --round-bg: #131826;
@@ -92,6 +105,7 @@ html[data-theme="dark"] {
   --sb-thumb: #2c3654; --chart-grid: #262c44;
   --info: #6ea8fe; --info-soft: rgba(110,168,254,.13);
   --accent: #818cf8;
+  --focus: #818cf8; --focus-side: #818cf8;   /* --focus-side 两主题同值(侧栏恒为深色),按亮暗成对在此重复声明 */
   --shadow-xs: 0 1px 2px rgba(0,0,0,.4);
   --shadow-sm: 0 1px 2px rgba(0,0,0,.45), 0 4px 14px -4px rgba(0,0,0,.42);
   --shadow-md: 0 2px 6px -2px rgba(0,0,0,.5), 0 18px 44px -12px rgba(0,0,0,.6);

@@ -20,6 +20,7 @@
 | `check_release.py` | 发布一致性断言(CI 第四步):版本号四处同步 + `docs/openapi.json` 无漂移 | 不写(只读) | 任一断言失败退出码 1;`__init__.py` 的版本直接读源码文件,不经 import(环境里可能装着旧包) |
 | `probe_live.py` | 线上只读探针:`GET $LIVE_HEALTH_URL`,断言在线且 `default_credentials=false` | 不写(只读,不携带凭据) | 服务地址从环境变量读,不入库;失败退出码 1,给 GitHub Actions 的 Live Probe 用 |
 | `import_dataset.py` | 数据集摄取 CLI:读 CSV/JSON → 校验 → 原子写数据集(「新数据源」扩展点的落地面,见 ARCHITECTURE.md §10) | `pipeline/data/<name>.json`(幂等覆盖) | `--source` 必填,写 `source` 与 `captured_at` 溯源字段;schema 按现有合法资产(segments 可空、scenario 可选、volume 可 null、有路段时 8 字段必填非负、segment_id 唯一);校验失败退出码 2 并逐条报具体字段;复用 `storage._safe_name`/`_write_json` |
+| `browser_smoke.mjs` | 真实浏览器回归冒烟:只用 Node 内置模块,经 DevTools Protocol 驱动无头 Chrome/Edge,把登录、看板、五个视图切换、侧栏/主题/AI 面板/弹窗/toast、一次评测、沉淀一条 case、三档宽度 × 亮暗主题、reduced-motion 各走一遍 | 仓库内不写;只写 `--out <目录>` 下的截图 `<视图>-<light\|dark>-<宽度>.png` 与 `summary.json` | 本目录唯一会起服务的脚本,运行 `node scripts/browser_smoke.mjs --out <目录>`(要 Node 22+,浏览器路径可用 `CHROME_PATH` 指定);照 `packaging/exe_entry.py` 的数据家目录做法在系统临时目录建 `HARNESS_HOME`(`cases/`、`evalsets/`、`pipeline/data/`、`webapp/static/` 复制副本进去,`reports/` 留空),服务子进程只拿测试凭据、不带 LLM 变量(走离线 Mock),不读写仓库里的评测资产;stdout 末行固定 `SMOKE_JSON {...}`,失败项为 0 才退出码 0,基线上就有的产品缺陷登记在脚本内 `KNOWN_FAILURES`;无论成败,退出前都关掉服务与浏览器、删除临时目录 |
 
 ## 和谁打交道
 

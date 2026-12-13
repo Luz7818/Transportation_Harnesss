@@ -1,5 +1,6 @@
 """Web API:鉴权(三种凭据)、评测集选择、case 生命周期、评测与自进化端点。"""
 
+import json
 import time
 
 import pytest
@@ -199,6 +200,28 @@ class TestEvalsets:
         resp = authed_client.post("/api/evolve/run")
         assert resp.status_code == 200
         assert resp.json()["evalset_id"] == "evalset_v1"
+
+    @pytest.fixture
+    def empty_evalset(self, hermetic_storage):
+        """在隔离的 evalsets/ 下放一份不含任何 replaycase 的评测集清单。"""
+        (hermetic_storage["evalsets"] / "evalset_empty.json").write_text(json.dumps({
+            "evalset_id": "evalset_empty", "description": "没有任何 replaycase", "case_ids": []}),
+            encoding="utf-8")
+
+    def test_eval_run_rejects_empty_evalset(self, authed_client, hermetic_storage, empty_evalset):
+        """空评测集挡在 HTTP 边界:400 且不归档 0/0 报告(harness 的 run_evalset 契约不变)。"""
+        resp = authed_client.post("/api/eval/run",
+                                  json={"version": "v2", "evalset": "evalset_empty"})
+        assert resp.status_code == 400
+        assert "evalset_empty" in resp.json()["detail"] and "为空" in resp.json()["detail"]
+        assert list(hermetic_storage["reports"].iterdir()) == []
+
+    def test_evolve_run_rejects_empty_evalset(self, authed_client, hermetic_storage, empty_evalset):
+        """同一道闸覆盖自进化:空评测集 400,逐版本报告与进化记录都不落盘。"""
+        resp = authed_client.post("/api/evolve/run", json={"evalset": "evalset_empty"})
+        assert resp.status_code == 400
+        assert "evalset_empty" in resp.json()["detail"] and "为空" in resp.json()["detail"]
+        assert list(hermetic_storage["reports"].iterdir()) == []
 
 
 class TestCaseLifecycle:

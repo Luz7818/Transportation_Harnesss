@@ -1,5 +1,6 @@
 """harness.judge:各规则类型的判分语义与路由。"""
 
+import pytest
 from harness.judge import CompositeJudge, HeuristicJudge, RuleJudge, case_score
 from harness.models import CheckResult, CheckSpec, ReplayCase
 
@@ -33,6 +34,22 @@ class TestRuleJudge:
         spec = CheckSpec(type="metric", segment="S-02", field="saturation",
                          expected=0.9, tol=0.02)
         assert RuleJudge().judge_one(spec, OUTPUT, None).passed
+
+    @pytest.mark.parametrize("expected,tol,actual",
+                             [(0.78, 0.01, 0.79), (0.3, 0.1, 0.4), (0.78, 0.02, 0.8)])
+    def test_metric_on_tolerance_boundary_passes(self, expected, tol, actual):
+        """数学上恰好落在容差边界上的值必须通过:|0.79 - 0.78| 在二进制浮点里是
+        0.010000000000000009,直接 `<= tol` 会误判失败,进而改变 accuracy 与回归判定。"""
+        spec = CheckSpec(type="metric", segment="S-02", field="saturation",
+                         expected=expected, tol=tol)
+        output = {"segments": [{"segment_id": "S-02", "saturation": actual}]}
+        assert RuleJudge().judge_one(spec, output, None).passed
+
+    def test_metric_beyond_tolerance_still_fails(self):
+        """1e-9 只吸收浮点表示误差,不是放宽容差:真正超出的照旧失败。"""
+        spec = CheckSpec(type="metric", segment="S-02", field="saturation", expected=0.78, tol=0.01)
+        output = {"segments": [{"segment_id": "S-02", "saturation": 0.791}]}
+        assert not RuleJudge().judge_one(spec, output, None).passed
 
     def test_metric_global_field(self):
         spec = CheckSpec(type="metric", field="global_congestion_index", expected=0.8, tol=0.3)

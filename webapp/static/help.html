@@ -691,6 +691,7 @@ curl -H <span class="s">"X-API-Token: &lt;你的令牌&gt;"</span> http://127.0.
   <span class="k">"results"</span>: [{ <span class="k">"case_id"</span>: <span class="s">"rc-0001"</span>, <span class="k">"passed"</span>: true, <span class="k">"score"</span>: 1.0, <span class="k">"checks"</span>: [ … ], <span class="k">"duration_ms"</span>: 1.8 }],
   <span class="k">"duration_ms"</span>: 21.4
 }</pre></div>
+      <h4>错误</h4><p><code class="inline">404</code> 未知版本或评测集不存在 · <code class="inline">400</code> 评测集为空或引用了不存在的 case(空评测集不归档 0/0 报告)</p>
     </div>
   </div>
 
@@ -717,7 +718,7 @@ curl -H <span class="s">"X-API-Token: &lt;你的令牌&gt;"</span> http://127.0.
   <span class="k">"md_report"</span>: <span class="s">"reports/report_evolution_20260915_021603.md"</span>,
   <span class="k">"timestamp"</span>: <span class="s">"20260915_021603"</span>
 }</pre></div>
-      <h4>错误</h4><p><code class="inline">404</code> 未知基线版本/评测集不存在 · <code class="inline">409</code> 自进化循环正在运行中</p>
+      <h4>错误</h4><p><code class="inline">404</code> 未知基线版本/评测集不存在 · <code class="inline">400</code> 评测集为空(不归档 0/0 报告) · <code class="inline">409</code> 自进化循环正在运行中</p>
       <h4>基线与单轮上限</h4>
       <p><code class="inline">baseline</code> 默认 <code class="inline">v0</code>(完整回放历史轨迹);登记新版本(如 v3)后,
         传 <code class="inline">{"baseline": "v2"}</code> 即可增量验证。因单轮上限(<code class="inline">EVOLVE_MAX_ROUNDS</code>,
