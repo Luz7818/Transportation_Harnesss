@@ -91,19 +91,32 @@ def _budgeted_section(prefix: str, section: str, records: list,
 
     if total == 0:
         return render(0), 0
-    for k in range(total, -1, -1):
-        prompt = render(k)
-        if len(prompt) > MAX_PROMPT_CHARS:
-            continue
-        if k == 0:
-            print(f"[llm] {section}过长,仅列出前 0/{total} 条"
-                  f"(提示词预算 {MAX_PROMPT_CHARS} 字符)")
-            raise LLMError(f"{section}单条记录超出提示词预算 {MAX_PROMPT_CHARS} 字符,无法诊断")
-        if k < total:
-            print(f"[llm] {section}过长,仅列出前 {k}/{total} 条"
-                  f"(提示词预算 {MAX_PROMPT_CHARS} 字符)")
-        return prompt, k
-    raise LLMError(f"{section}超出提示词预算 {MAX_PROMPT_CHARS} 字符")
+    # 线性预算:每条只序列化一次,用前缀长度 O(1) 估算任意前 k 条的长度,
+    # 再单次渲染命中项;避免旧实现从 total 逐条递减重序列化的 O(N²) 开销
+    item_lens = [len(json_dumps(record)) for record in records]
+    prefix = [0] * (total + 1)
+    for i, length in enumerate(item_lens, 1):
+        prefix[i] = prefix[i - 1] + length
+
+    def prompt_length(k: int) -> int:
+        if wrap_items:
+            body_len = 13 + prefix[k] + 2 * (k - 1) if k else 13
+        else:
+            body_len = 2 + prefix[k] + 2 * (k - 1) if k else 2
+        suffix_len = (len(f"\n[-{section}]\n[截断] 仅列出前 {k}/{total} 条")
+                      if k < total else 0)
+        return len(header) + body_len + suffix_len
+
+    for k in range(total, 0, -1):
+        if prompt_length(k) <= MAX_PROMPT_CHARS:
+            prompt = render(k)
+            if k < total:
+                print(f"[llm] {section}过长,仅列出前 {k}/{total} 条"
+                      f"(提示词预算 {MAX_PROMPT_CHARS} 字符)")
+            return prompt, k
+    print(f"[llm] {section}过长,仅列出前 0/{total} 条"
+          f"(提示词预算 {MAX_PROMPT_CHARS} 字符)")
+    raise LLMError(f"{section}单条记录超出提示词预算 {MAX_PROMPT_CHARS} 字符,无法诊断")
 
 
 def _normalize_items(raw_items: list, failures: list[dict],
@@ -169,8 +182,7 @@ def draft_replaycase(complaint: str, dataset_name: str, segment_id: str | None =
         raise ValueError(f"LLM 输出的期望等级非法:{level!r}(必须是 {'/'.join(VALID_LEVELS)})")
     sat = _parse_saturation(data.get("expected_saturation"))
 
-    draft = {
-        "draft_id": store.next_draft_id(),
+    draft_fields = {
         "status": "pending",
         "complaint": complaint,
         "dataset_name": dataset_name,
@@ -184,8 +196,7 @@ def draft_replaycase(complaint: str, dataset_name: str, segment_id: str | None =
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "confirmed_case_id": None,
     }
-    store.save_draft(draft)
-    return draft
+    return store.create_draft(draft_fields)  # 取号 + 落盘在同一把锁内
 
 
 def diagnose_failures(version: str = "v2", evalset_name: str = "evalset_v1") -> dict:
@@ -194,6 +205,8 @@ def diagnose_failures(version: str = "v2", evalset_name: str = "evalset_v1") -> 
         raise ValueError(f"未知版本 {version!r}")
     evalset = storage.load_evalset(evalset_name)
     cases = storage.load_evalset_cases(evalset_name)
+    if not cases:
+        raise ValueError(f"评测集 {evalset_name} 为空")
     er = ReplayRunner().run_evalset(version, PIPELINES[version], evalset, cases)
 
     failures = []

@@ -192,12 +192,11 @@ class LLMRuntime:
                 content = message.get("content")
                 if not isinstance(content, str):
                     raise LLMError("LLM 响应 content 不是字符串")
-                usage_raw = out.get("usage")
-                if not isinstance(usage_raw, dict):
-                    raise LLMError("LLM 响应 usage 不是 JSON 对象")
                 data = _parse_json_content(content)
-                usage = {k: usage_raw.get(k) for k in
-                         ("prompt_tokens", "completion_tokens", "total_tokens")}
+                usage_raw = out.get("usage")
+                usage = ({k: usage_raw.get(k) for k in
+                          ("prompt_tokens", "completion_tokens", "total_tokens")}
+                         if isinstance(usage_raw, dict) else {})
                 store.cache_put(key, data)
                 store.journal_append(purpose, self.config.model,
                                      (time.perf_counter() - t0) * 1000, usage, cache_hit=False)

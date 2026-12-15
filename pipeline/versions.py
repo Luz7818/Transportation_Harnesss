@@ -213,7 +213,7 @@ def _analyze(segments: list[dict], *, version: str, band: tuple[float, float],
     total_volume = sum(r["volume"] for r in valid)
     global_index = (round(sum(r["volume"] * min(sat_raw_by_id[r["segment_id"]], SATURATION_CAP)
                               for r in valid) / total_volume, 4)
-                    if valid else None)
+                    if valid and total_volume > 0 else None)
     recommendations = [
         {"segment_id": r["segment_id"], "text": _advice(r, valid)}
         for r in rows if r["classification"] in CONGESTED_LEVELS
@@ -235,7 +235,7 @@ def analyze_v2(segments: list[dict]) -> dict:
 
     - 边界升级:V/C ∈ [0.75, 0.8) 且速度比 < 0.35 → 升级为「拥堵」(贴近真实通行体验);
     - 全局拥堵指数改为按流量加权,并对单点 V/C 做 1.2 封顶;
-    - 空数据集/零有效路段输出空结果集,全局指数为 null,不报错;
+    - 空数据集/零有效路段/有效路段流量合计为 0 时,全局指数为 null,不报错;
     - 拥堵路段按饱和度降序排列;单次遍历完成统计,减少重复计算。
     """
     return _analyze(segments, version="v2", band=ESCALATION_BAND,

@@ -135,6 +135,28 @@ class TestRuntime:
         with pytest.raises(llm_runtime.LLMError):
             runtime.complete_json(purpose="judge", system="s", user="u")
 
+    def test_usage_missing_or_null_does_not_fail_valid_response(self, monkeypatch):
+        """usage 是可选审计元数据:缺省 / null / 非对象时按 {} 处理,不重试也不报错。"""
+        cfg = llm_runtime.LLMConfig(base_url="https://x/v1", api_key="k", model="m")
+        runtime = llm_runtime.LLMRuntime(cfg)
+        monkeypatch.setattr(llm_runtime.time, "sleep", lambda _s: None)
+
+        def fake_for(body, calls):
+            def fake_urlopen(_req, timeout=None):
+                calls.append(1)
+                return _FakeHTTPResp(json.dumps(body).encode("utf-8"))
+            return fake_urlopen
+
+        for i, usage in enumerate(("missing", None, "bad", [])):
+            calls = []
+            body = {"choices": [{"message": {"content": json.dumps({"ok": i})}}]}
+            if usage != "missing":
+                body["usage"] = usage
+            monkeypatch.setattr(llm_runtime.urllib.request, "urlopen",
+                                fake_for(body, calls))
+            assert runtime.complete_json(purpose="judge", system="s", user=f"u-{i}") == {"ok": i}
+            assert len(calls) == 1, (usage, len(calls))
+
 
 class TestLLMJudge:
     OUTPUT = {
@@ -709,3 +731,109 @@ class TestLLMOutputRobustness:
         resp = authed_client.post("/api/llm/diagnose", json=self.DIAG_BODY)
         assert resp.status_code == 502, resp.text
         assert "diagnose-review" not in calls
+
+
+class TestReleaseLLMFixes:
+    """发布前验收:B1 usage 容错、诊断预算复杂度、B6 草稿取号/确认竞态、空评测集诊断。"""
+
+    def test_budgeted_section_large_failure_list_is_fast(self):
+        import time as _time
+
+        records = [{"case_id": f"rc-{i:04d}", "label": "阈值错误",
+                    "title": "学府路(V/C 0.91)被按车速误判为「严重拥堵」的批量复现用例",
+                    "detail": "x" * 200} for i in range(1600)]
+        t0 = _time.perf_counter()
+        prompt, k = workflows._budgeted_section("", "失败清单", records, wrap_items=False)
+        elapsed = _time.perf_counter() - t0
+        assert 0 < k < len(records)
+        assert len(prompt) <= llm_runtime.MAX_PROMPT_CHARS
+        assert f"仅列出前 {k}/1600 条" in prompt
+        assert elapsed < 0.6, f"预算截断复杂度应为线性,1600 条耗时 {elapsed:.2f}s"
+
+    def test_diagnose_empty_evalset_raises_value_error(self, hermetic_storage):
+        (hermetic_storage["evalsets"] / "evalset_empty.json").write_text(
+            json.dumps({"evalset_id": "evalset_empty", "description": "empty",
+                        "case_ids": []}), encoding="utf-8")
+        with pytest.raises(ValueError, match="为空"):
+            diagnose_failures("v2", "evalset_empty")
+
+    def test_draft_replaycase_tolerates_zero_volume_dataset(self, hermetic_storage,
+                                                            tmp_path, monkeypatch):
+        from harness import storage
+
+        data_dir = tmp_path / "zero_data"
+        data_dir.mkdir()
+        (data_dir / "zero.json").write_text(json.dumps({"segments": [{
+            "segment_id": "Z-1", "name": "零流量段", "length_km": 1.0,
+            "lane_count": 2, "capacity_per_lane": 1600, "volume": 0,
+            "speed": 40, "free_flow_speed": 60}]}), encoding="utf-8")
+        monkeypatch.setattr(storage, "DATA_DIR", data_dir)
+        draft = draft_replaycase("用户点踩:零流量路段判定不合理,应为畅通", "zero")
+        assert draft["status"] == "pending" and draft["segment_id"] == "Z-1"
+
+    def test_create_draft_generates_unique_ids_concurrently(self):
+        import threading
+
+        barrier = threading.Barrier(2)
+        ids, errors = [], []
+
+        def worker(i):
+            barrier.wait()
+            try:
+                draft = llm_store.create_draft({"status": "pending", "title": f"t{i}"})
+                ids.append(draft["draft_id"])
+            except Exception as exc:  # noqa: BLE001 — 收集并发异常
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert not errors, errors
+        assert len(set(ids)) == 2, ids
+        assert len(list(llm_store.DRAFTS_DIR.glob("draft-*.json"))) == 2
+
+    def test_confirm_draft_concurrently_only_one_succeeds(self, hermetic_storage,
+                                                         make_client, monkeypatch):
+        import threading
+        import time
+
+        import webapp.app as app_mod
+        from fastapi import HTTPException
+
+        draft = draft_replaycase("用户点踩:学府路 V/C 0.91 被误判为缓行,应为拥堵",
+                                 "base", "S-02")
+        assert draft["status"] == "pending"
+        before = set(hermetic_storage["cases"].glob("*/*.json"))
+        results, errors = [], []
+        orig = app_mod._create_case_from_body
+
+        def slow_create(body):
+            time.sleep(0.15)   # 放大竞态窗口:无锁时两个线程都会通过 pending 检查
+            return orig(body)
+
+        monkeypatch.setattr(app_mod, "_create_case_from_body", slow_create)
+        barrier = threading.Barrier(2)
+
+        def worker():
+            barrier.wait()
+            try:
+                results.append(app_mod.api_llm_confirm(
+                    draft["draft_id"], app_mod.DraftConfirmBody()))
+            except Exception as exc:  # noqa: BLE001 — 收集并发结果
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert len(results) == 1, results
+        assert len(errors) == 1 and isinstance(errors[0], HTTPException)
+        assert errors[0].status_code == 409
+        cases = set(hermetic_storage["cases"].glob("*/*.json"))
+        assert len(cases - before) == 1  # 并发确认只有一次落盘
+        saved = llm_store.load_draft(draft["draft_id"])
+        assert saved["status"] == "confirmed"
+        assert saved["confirmed_case_id"] == results[0]["case"]["case_id"]

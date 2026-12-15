@@ -123,7 +123,7 @@ Bearer 与 Cookie 两种会话凭据都能在这里换出用户名。
 
 ```jsonc
 // 请求
-{"old_password": "<旧口令>", "new_password": "<新口令>"}   // 新密码 6~64 位
+{"old_password": "<旧口令>", "new_password": "<新口令>"}   // 新密码 8~64 位
 // 200
 {"ok": true}
 ```
@@ -204,7 +204,7 @@ cases/evalsets/reports,拨测频率别配得太高;编排器探针请用下面�
 ```jsonc
 {
   "status": "ok",
-  "app_version": "2.0.0",
+  "app_version": "2.4.0",
   "auth_mode": "login",
   "default_credentials": true,   // true = 初始口令未改:业务接口处于 403 门禁状态(见「鉴权方式」第 0 步)
   "versions": ["v0", "v1", "v2"],
@@ -218,7 +218,7 @@ cases/evalsets/reports,拨测频率别配得太高;编排器探针请用下面�
 不会因资产或权限问题失败——重启判定用它,避免误杀;`uptime_s` 可用于识别反复崩溃重启。
 
 ```jsonc
-{ "status": "alive", "app_version": "2.3.0", "uptime_s": 86400 }
+{ "status": "alive", "app_version": "2.4.0", "uptime_s": 86400 }
 ```
 
 ### GET /readyz — 就绪探针(readiness)
@@ -231,10 +231,10 @@ Dockerfile 与 docker-compose 的 healthcheck 即指向此端点。
 
 ```jsonc
 // 200
-{ "status": "ready", "app_version": "2.3.0",
+{ "status": "ready", "app_version": "2.4.0",
   "checks": { "cases": true, "evalsets": true, "reports": true, "datasets": true } }
 // 503(存储卷未挂载/权限不足时)
-{ "status": "not_ready", "app_version": "2.3.0",
+{ "status": "not_ready", "app_version": "2.4.0",
   "checks": { "cases": false, "evalsets": true, "reports": true, "datasets": true },
   "detail": "存储目录未就绪:cases" }
 ```

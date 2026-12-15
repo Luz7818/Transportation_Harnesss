@@ -104,7 +104,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
     <div class="nav-label">工作台</div>
     <button title="评测看板" class="nav-item active" data-tab="dashboard"><span class="nv-ico" data-ico="dashboard"></span><span class="nv-txt">评测看板</span></button>
     <button title="Case 管理" class="nav-item" data-tab="cases"><span class="nv-ico" data-ico="database"></span><span class="nv-txt">Case 管理</span></button>
-    <button class="nav-item" id="nav-assistant" onclick="setAiOpen()" title="展开 / 收起右侧 AI 面板"><span class="nv-ico" data-ico="spark"></span><span class="nv-txt">智能助手</span></button>
+    <button class="nav-item" id="nav-assistant" onclick="setAiOpen()" title="展开 / 收起右侧 AI 面板" aria-expanded="false"><span class="nv-ico" data-ico="spark"></span><span class="nv-txt">智能助手</span></button>
     <div class="nav-label">评测资产</div>
     <button title="版本对比" class="nav-item" data-tab="compare"><span class="nv-ico" data-ico="scale"></span><span class="nv-txt">版本对比</span></button>
     <button title="分析提交" class="nav-item" data-tab="analyze"><span class="nv-ico" data-ico="flask"></span><span class="nv-txt">分析提交</span></button>
@@ -145,7 +145,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 <div class="main" id="scroll-area">
   <header class="topbar">
     <button class="topbar-panetoggle" onclick="setTaskCollapsed()" title="展开 / 收起任务区" aria-label="展开或收起任务区"><span class="ico-svg" data-ico="panelLeft" data-ico-size="16"></span></button>
-    <div><h2 id="page-title">评测看板</h2><div class="sub" id="page-sub">评测驱动迭代:基线 → 最多 2 轮 → 验证无回归 → 归档报告</div></div>
+    <div><div class="topbar-title"><img class="mobile-brand" src="/static/assets/icon.svg?v=6" alt="Transportation Harness"><h2 id="page-title">评测看板</h2></div><div class="sub" id="page-sub">评测驱动迭代:基线 → 最多 2 轮 → 验证无回归 → 归档报告</div></div>
     <div class="chipbar">
       <button class="topbar-cmdk" onclick="openCmdk()" title="命令面板(Ctrl/⌘+K)">
         <svg class="ico-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -153,9 +153,11 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
       </button>
       <span class="chip" id="auth-chip">—</span>
       <span class="chip" id="health-chip">—</span>
+      <button class="mobile-menu-btn" id="mobile-menu-btn" onclick="toggleMobileMenu()" aria-label="打开菜单" aria-expanded="false">☰ 菜单</button>
     </div>
   </header>
   <main id="main-content" tabindex="-1">
+    <div id="page-conclusion" class="conclusion" role="status" aria-live="polite" hidden></div>
     <section class="page active" id="tab-dashboard"></section>
     <section class="page" id="tab-cases"></section>
     <section class="page" id="tab-compare"></section>
@@ -201,7 +203,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
   </div>
 </div>
 
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="api-progress"></div>
 
 <!-- ===== 通用确认弹窗(替代原生 confirm,样式与动效全局一致) ===== -->

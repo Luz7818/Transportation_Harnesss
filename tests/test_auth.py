@@ -47,6 +47,28 @@ def test_verify_password_rejects_unknown_user(store):
     assert not auth_mod.verify_password(store, "nobody", "whatever")
 
 
+def test_verify_password_non_ascii_username_returns_false(store):
+    """非 ASCII 用户名不得让 compare_digest 抛 TypeError(未鉴权登录通道 500)。"""
+    assert auth_mod.verify_password(store, "管理员", "x") is False
+
+
+def test_unknown_username_attempts_enter_lockout(store):
+    """未知用户名同样计入锁定表:5 次后锁定,避免每次 12 万次 PBKDF2 被无上限放大。"""
+    for _ in range(auth_mod.LOCKOUT_THRESHOLD):
+        assert auth_mod.verify_password(store, "ghost", "bad-pass") is False
+    assert auth_mod.login_locked("ghost") > 0
+    assert "ghost" in auth_mod._login_guard
+
+
+def test_change_password_revokes_old_sessions(store, admin_credentials):
+    """改密递增 session_epoch:改密前签发的会话令牌立即失效,新令牌有效。"""
+    old_token = auth_mod.make_token(store, "admin")
+    assert auth_mod.parse_token(store, old_token) == "admin"
+    assert auth_mod.change_password(store, "admin", admin_credentials[1], "new-pass-123")
+    assert auth_mod.parse_token(store, old_token) is None
+    assert auth_mod.parse_token(store, auth_mod.make_token(store, "admin")) == "admin"
+
+
 def test_login_lockout_after_repeated_failures(store, admin_credentials):
     for _ in range(auth_mod.LOCKOUT_THRESHOLD):
         assert not auth_mod.verify_password(store, "admin", "bad-pass")

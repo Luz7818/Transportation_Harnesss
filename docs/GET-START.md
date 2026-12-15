@@ -35,7 +35,7 @@ ruff --version
 
 ```
 0.141.1 0.52.4 0.28.1 12.3.0 8.3.5
-2.3.0
+2.4.0
 ruff 0.16.7
 ```
 
@@ -85,8 +85,8 @@ curl http://127.0.0.1:8765/api/health
 ```
 
 ```json
-{"status":"ok","app_version":"2.3.0","auth_mode":"open","default_credentials":false,
- "versions":["v0","v1","v2","v3"],"case_count":18,"evalset_count":2,"report_count":18}
+{"status":"ok","app_version":"2.4.0","auth_mode":"open","default_credentials":false,
+ "versions":["v0","v1","v2","v3"],"case_count":18,"evalset_count":2,"report_count":30}
 ```
 
 `case_count`/`report_count` 会随沉淀与运行增长;`default_credentials` 是
@@ -436,7 +436,7 @@ python scripts/verify.py
 python scripts/check_release.py
 ```
 
-通过标准：`All checks passed!`、`237 passed`、末行 `VERIFY PASS`、末行 `RELEASE CHECK PASS`，
+通过标准：`All checks passed!`、`423 passed`、末行 `VERIFY PASS`、末行 `RELEASE CHECK PASS`，
 四条退出码都是 0。这四条就是 CI 的全部步骤；动了端点还要 `python scripts/export_openapi.py`
 重导规范并同步 `docs/API.md`、`webapp/static/help.html`、`sdk/`。各项改动对应跑什么，
 见 [AGENTS.md](../AGENTS.md) 的「改动后的验证」。

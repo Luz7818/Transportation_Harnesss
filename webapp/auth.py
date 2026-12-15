@@ -52,10 +52,16 @@ ALGO_LEGACY = "sha256"               # v1.2 及之前的哈希算法,仅用于�
 LOCKOUT_THRESHOLD = 5                # 连续失败次数达到阈值即锁定
 LOCKOUT_SECONDS = 600                # 锁定时长(秒)
 
+# 登录滑窗限流(IP / 用户名):窗口内达到上限即 429 + Retry-After
+LOGIN_RATE_LIMIT = 20                 # 每个窗口允许的登录请求数
+LOGIN_RATE_WINDOW = 60                # 窗口长度(秒)
+
 # 登录限流状态:username -> {"fails": int, "locked_until": float};进程内即可,
 # 多实例部署时在最外层网关限流
 _login_guard: dict[str, dict] = {}
 _guard_lock = threading.Lock()
+_login_rate: dict[str, list[float]] = {}
+_rate_lock = threading.Lock()
 
 
 def _hash(salt: str, password: str, algo: str = ALGO_PBKDF2) -> str:
@@ -168,11 +174,26 @@ def record_login_success(username: str) -> None:
         _login_guard.pop(username, None)
 
 
+def check_login_rate(key: str) -> int:
+    """滑动窗限流:允许则记录一次返回 0;超限返回建议的 Retry-After 秒数。"""
+    now = time.time()
+    with _rate_lock:
+        stamps = [t for t in _login_rate.get(key, []) if now - t < LOGIN_RATE_WINDOW]
+        if len(stamps) >= LOGIN_RATE_LIMIT:
+            _login_rate[key] = stamps
+            return max(1, int(LOGIN_RATE_WINDOW - (now - stamps[0])) + 1)
+        stamps.append(now)
+        _login_rate[key] = stamps
+    return 0
+
+
 def verify_password(store: dict, username: str, password: str) -> bool:
     if login_locked(username):
         return False
     for user in store["users"]:
-        if hmac.compare_digest(user["username"], username):
+        # 统一 bytes 比较:非 ASCII 用户名不得触发 compare_digest 的 TypeError
+        if hmac.compare_digest(user["username"].encode("utf-8"),
+                               str(username).encode("utf-8")):
             if _verify_hash(user, password):
                 record_login_success(username)
                 if not user["password_hash"].startswith(f"{ALGO_PBKDF2}$"):
@@ -180,8 +201,10 @@ def verify_password(store: dict, username: str, password: str) -> bool:
                 return True
             record_login_failure(username)
             return False
-    # 用户名不存在时也消耗一次虚拟校验,避免通过响应时间探测用户名
+    # 用户名不存在时也消耗一次虚拟校验,避免通过响应时间探测用户名;
+    # 同样计入锁定表,避免未知用户名绕过锁定无限放大 PBKDF2 CPU
     hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), b"timing", PBKDF2_ITERATIONS)
+    record_login_failure(username)
     return False
 
 
@@ -194,10 +217,21 @@ def change_password(store: dict, username: str, old: str, new: str) -> bool:
         if user["username"] == username:
             user["salt"] = secrets.token_hex(16)
             user["password_hash"] = _hash(user["salt"], new)
+            user["session_epoch"] = int(user.get("session_epoch", 0)) + 1  # 吊销旧会话
     if username == DEFAULT_USER:  # 默认账号改密后,登录页不再提示初始口令
         store["default_credentials"] = False
     _save(store)
     return True
+
+
+def revoke_sessions(store: dict, username: str) -> bool:
+    """递增用户 session_epoch,使该用户已签发的全部会话令牌立即失效。"""
+    for user in store["users"]:
+        if user["username"] == username:
+            user["session_epoch"] = int(user.get("session_epoch", 0)) + 1
+            _save(store)
+            return True
+    return False
 
 
 def _save(store: dict) -> None:
@@ -206,8 +240,16 @@ def _save(store: dict) -> None:
     os.replace(tmp, AUTH_FILE)
 
 
+def _user_epoch(store: dict, username: str) -> int | None:
+    for user in store.get("users", []):
+        if user.get("username") == username:
+            return int(user.get("session_epoch", 0))
+    return None
+
+
 def make_token(store: dict, username: str) -> str:
-    payload = f"{username}.{int(time.time()) + SESSION_TTL}"
+    epoch = _user_epoch(store, username)
+    payload = f"{username}.{int(time.time()) + SESSION_TTL}.{0 if epoch is None else epoch}"
     raw = payload.encode("utf-8")
     sig = hmac.new(store["secret"].encode("utf-8"), raw, hashlib.sha256).hexdigest()
     return base64.urlsafe_b64encode(raw).decode("ascii") + "." + sig
@@ -221,7 +263,8 @@ def token_expires_at(token: str) -> int | None:
     """
     try:
         raw = base64.urlsafe_b64decode(token.rsplit(".", 1)[0].encode("ascii"))
-        return int(raw.decode("utf-8").rsplit(".", 1)[1])
+        parts = raw.decode("utf-8").split(".")
+        return int(parts[1]) if len(parts) >= 2 else None
     except Exception:
         return None
 
@@ -233,8 +276,18 @@ def parse_token(store: dict, token: str) -> str | None:
         expect = hmac.new(store["secret"].encode("utf-8"), raw, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(sig, expect):
             return None
-        username, expiry = raw.decode("utf-8").rsplit(".", 1)
+        parts = raw.decode("utf-8").split(".")
+        if len(parts) == 2:            # 旧格式令牌(无 epoch):按 epoch 0 兼容,改密/登出后失效
+            username, expiry, token_epoch = parts[0], parts[1], 0
+        elif len(parts) == 3:
+            username, expiry, epoch_str = parts
+            token_epoch = int(epoch_str)
+        else:
+            return None
         if int(expiry) < int(time.time()):
+            return None
+        current_epoch = _user_epoch(store, username)
+        if current_epoch is None or token_epoch != current_epoch:
             return None
         return username
     except Exception:

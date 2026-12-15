@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "交通分析自进化 Harness",
-    "version": "2.3.0"
+    "version": "2.4.0"
   },
   "paths": {
     "/api/auth/login": {
@@ -1263,10 +1263,12 @@
         "properties": {
           "version": {
             "type": "string",
+            "maxLength": 64,
             "title": "Version"
           },
           "dataset_name": {
             "type": "string",
+            "maxLength": 128,
             "title": "Dataset Name"
           }
         },
@@ -1297,22 +1299,27 @@
         "properties": {
           "title": {
             "type": "string",
+            "maxLength": 200,
             "title": "Title"
           },
           "label": {
             "type": "string",
+            "maxLength": 100,
             "title": "Label"
           },
           "dataset_name": {
             "type": "string",
+            "maxLength": 128,
             "title": "Dataset Name"
           },
           "segment": {
             "type": "string",
+            "maxLength": 128,
             "title": "Segment"
           },
           "expected_level": {
             "type": "string",
+            "maxLength": 32,
             "title": "Expected Level"
           },
           "expected_saturation": {
@@ -1333,6 +1340,7 @@
           },
           "notes": {
             "type": "string",
+            "maxLength": 2000,
             "title": "Notes",
             "default": ""
           },
@@ -1343,6 +1351,7 @@
           },
           "source": {
             "type": "string",
+            "maxLength": 64,
             "title": "Source",
             "default": "网页提交"
           }
@@ -1361,11 +1370,13 @@
         "properties": {
           "version": {
             "type": "string",
+            "maxLength": 64,
             "title": "Version",
             "default": "v2"
           },
           "evalset": {
             "type": "string",
+            "maxLength": 128,
             "title": "Evalset",
             "default": "evalset_v1"
           }
@@ -1377,16 +1388,19 @@
         "properties": {
           "complaint": {
             "type": "string",
+            "maxLength": 2000,
             "title": "Complaint"
           },
           "dataset_name": {
             "type": "string",
+            "maxLength": 128,
             "title": "Dataset Name"
           },
           "segment_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 128
               },
               {
                 "type": "null"
@@ -1407,7 +1421,8 @@
           "title": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"
@@ -1418,7 +1433,8 @@
           "label": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 100
               },
               {
                 "type": "null"
@@ -1429,7 +1445,8 @@
           "expected_level": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 32
               },
               {
                 "type": "null"
@@ -1450,6 +1467,7 @@
           },
           "notes": {
             "type": "string",
+            "maxLength": 2000,
             "title": "Notes",
             "default": ""
           }
@@ -1461,10 +1479,12 @@
         "properties": {
           "version": {
             "type": "string",
+            "maxLength": 64,
             "title": "Version"
           },
           "evalset": {
             "type": "string",
+            "maxLength": 128,
             "title": "Evalset",
             "default": "evalset_v1"
           }
@@ -1479,11 +1499,13 @@
         "properties": {
           "evalset": {
             "type": "string",
+            "maxLength": 128,
             "title": "Evalset",
             "default": "evalset_v1"
           },
           "baseline": {
             "type": "string",
+            "maxLength": 64,
             "title": "Baseline",
             "default": "v0"
           }
@@ -1508,10 +1530,12 @@
         "properties": {
           "username": {
             "type": "string",
+            "maxLength": 64,
             "title": "Username"
           },
           "password": {
             "type": "string",
+            "maxLength": 256,
             "title": "Password"
           }
         },
@@ -1526,10 +1550,12 @@
         "properties": {
           "old_password": {
             "type": "string",
+            "maxLength": 256,
             "title": "Old Password"
           },
           "new_password": {
             "type": "string",
+            "maxLength": 256,
             "title": "New Password"
           }
         },

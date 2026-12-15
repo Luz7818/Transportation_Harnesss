@@ -63,11 +63,11 @@ Python SDK、CLI 四个客户端，默认全程离线确定性（LLM 走 Mock）
 | `harness/` | 评测框架（领域无关） | `paths.py`（项目根定位,exe 模式读 `HARNESS_HOME`）/ `models.py` / `storage.py` / `runner.py` / `judge.py` / `report.py` / `evolve.py` / `activity.py` |
 | `pipeline/` | 被测对象 | `versions.py` 一处登记 `PIPELINES`/`CHANGELOG`；`data/*.json` 6 个情景数据集（数据即场景，代码不含工况） |
 | `llm/` | LLM 层（可选装配） | `runtime.py`、`judge.py`（`conclusion_quality`）、`workflows.py`、`store.py`、`mocks.py` |
-| `webapp/` | HTTP 服务 + 前端 | `app.py` 全部端点与鉴权中间件、`auth.py`、`settings.py`；`static/` 无构建前端:应用壳 `index.html`(270 行纯 HTML)+ `tokens.css`/`app.css` 样式两表 + `app-core/board/manage.js` 脚本三件(按此顺序加载)+ `help.html` + `sw.js` PWA |
+| `webapp/` | HTTP 服务 + 前端 | `app.py` 全部端点与鉴权中间件、`auth.py`、`settings.py`；`static/` 无构建前端:应用壳 `index.html`(271 行纯 HTML)+ `tokens.css`/`app.css` 样式两表 + `app-core/board/manage.js` 脚本三件(按此顺序加载)+ `help.html` + `sw.js` PWA |
 | `cases/` | replaycase 库 | 按失败标签分目录，一 case 一 JSON |
 | `evalsets/` | 评测集清单 | `case_ids` 顺序即重放顺序 |
 | `reports/` | 归档产物 | `report_<v>_<时间>.json`、`evolution_*.json`、`report_evolution_*.md` |
-| `scripts/` | 命令行工具箱 | seed / run_eval / verify / backup / export_openapi / generate_pwa_icons / check_release / probe_live / import_dataset |
+| `scripts/` | 命令行工具箱 | seed / run_eval / verify / backup / export_openapi / generate_pwa_icons / check_release / probe_live / import_dataset / browser_smoke |
 | `sdk/` | 官方 Python SDK | `harness_client/`；`dist/` 下 wheel 按约定入库 |
 | `miniprogram/` | 微信小程序 | 4 Tab + 5 二级页，统一 Bearer 会话令牌 |
 | `tests/` | 测试 | `conftest.py` 把资产目录与 `.env`、`auth.json` 全隔离到临时目录 |

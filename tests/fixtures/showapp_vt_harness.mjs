@@ -162,14 +162,12 @@ async function scenario(skip) {
   const env = makeEnv();
   env.app.showApp("smoke");
   if (skip) {
-    // 3.14 的视图过渡还在途时,用户点了「Case 管理」:新过渡抢先把旧过渡跳过
+    // 视图切换已是即时显隐:进入工作台后立刻切到「Case 管理」,不应有延迟回调再抢切页签
     env.app.switchTab("cases");
-  } else {
-    env.transition.at(-1).finish();
   }
   await env.flush();
   const immediate = [...env.calls];
-  env.advance(1000);   // 越过 showApp 的 900ms 兜底:确认它不会迟来抢切
+  env.advance(1000);   // 越过旧的 900ms 兜底窗口:确认没有迟到的页签切换
   await env.flush();
   return {
     immediate,

@@ -704,3 +704,138 @@
   OpenAPI 无漂移 31 路径)
 - TestClient 实测:缺 cases 目录时 `/readyz` 503 `{"status":"not_ready","checks":{"cases":false,...},
   "detail":"存储目录未就绪:cases"}`,恢复后回 200
+
+## 2026-12-16 · v2.4.0 收口批与发布:判分/LLM/摄取/前端健壮性 + 文档与发布件对齐
+
+> 版本判定:2.3.0 → 2.4.0(路线图既定下一发布版本)。核对对外契约:OpenAPI 路径与操作数不变
+> (31 路径 / 35 操作,`/api/*` 27 路径 / 31 操作),SDK 公开方法仍 30 个且无接口改动,评测资产格式兼容;
+> 空评测集 400、数据集摄取更严校验与 LLM 输出校验均属非法/畸形输入边界,合法契约不变,故不升主版本。
+
+### Added(新增)
+
+- **判分与重放健壮性(H1,路线图外)**:
+  - `harness/judge.py` `metric` 容差比较加 1e-9 浮点余量,恰好落在边界上的值(0.78/0.01/0.79)不再因
+    二进制误差被误判失败,0.791 仍失败;
+  - `harness/runner.py` 每条 `judge_one` 调用包进 `try/except Exception`:判分器自身异常转成该检查的
+    失败结果(明细以「判分器异常」开头并附规则摘要:类型/路段/字段/期望/容差)并落一行服务端日志,
+    整轮评测照常走完;数据集加载的 `OSError` 整族统一记为「数据集不存在或不可读: 名称」(不带绝对路径),
+    非 `OSError` 异常(ValueError/JSONDecodeError/UnicodeDecodeError/KeyError/TypeError)保持
+    「类型: 消息」且只判该 case 失败、不穿出 `run_case`;管线自身异常仍按「崩溃即被测行为」记录;
+  - 空评测集挡在边界:`webapp/app.py` 的 `_load_evalset_or_404` 对空集抛 400「评测集 X 为空」,
+    同时覆盖 `/api/eval/run` 与 `/api/evolve/run` 且不落任何报告;`scripts/run_eval.py` 空集即
+    `sys.exit`(退出码 1、不写报告);`harness.runner.run_evalset` 契约与既有用例未动;
+  - `tests/test_runner.py` 3→7、`tests/test_judge.py` 14→18、`tests/test_webapp.py` 47→49;
+    `docs/API.md`、`webapp/static/help.html`、`harness/README.md`、`docs/ARCHITECTURE.md` 同批补说明。
+- **设计令牌地基、对比度实测修复与 U2 收口(F8/F6)**:
+  - `tests/test_tokens.py`(98 例):亮暗 33 组前景×底色对比度矩阵(文字 4.5:1 / 非文字 3:1)、解析口径、
+    侧栏与焦点/状态/静态语义接线、缓存穿透一致性、主操作收敛机检;
+  - `webapp/static/tokens.css`:亮 `--t3 #566180` / `--t4 #636e89` / `--ok #057a46`、暗 `--t4 #8a96b8`
+    压到 AA;新增 9 个语义令牌 `--focus`、`--focus-side`、`--side-text`、`--side-label`、`--side-ico`、
+    `--side-active-bg`、`--on-bad`、`--bad-h`、`--on-primary`(均带用途注释);`app.css` 侧栏四个消费点
+    改接令牌,激活项渐变换实色 `--side-active-bg`;
+  - 焦点环改 2px 实色 `outline`(侧栏 `--focus-side`、cmdk 内偏移、输入框 `:focus` 清理)并删除
+    `--ring`/`--hv-focus-ring`;占位符接 `--t4`;拥堵等级状态胶囊 15×2 亮暗令牌化并去掉暗色 `filter`;
+    筛选胶囊新增选中态;
+  - `webapp/static/index.html` 补 5 个 `label for`、`viewport interactive-widget=resizes-content`、
+    skip-link 与 `main id="main-content" tabindex="-1"`;缓存穿透随施工收口为 tokens v5 / app v7 /
+    app-core v4 / app-board v3 / app-manage v5,`SHELL_CACHE` 最终 `harness-shell-v21`。
+- **启动单点、SW 预缓存缺口与一致性门禁(F3+F4+F5)**:`app-core.js` 删除尾部重复 `boot()` 调用、
+  `boot()` 首行加 `window.__booted` 幂等护栏、`showLogin` 聚焦后置到视图过渡收场之后、
+  `withViewTransition`/`toggleTheme`/`showView` 派生链补 `.catch(() => {})`;`sw.js` 补入
+  `apple-touch-icon-180.png?v=6` 等预缓存项并保持与 `index.html` 引用一致;`tests/test_pwa.py` 新增
+  `TestShellConsistency` 6 例(逐例反向验证)与 `TestShowAppTabResume` 3 例(经
+  `tests/fixtures/showapp_vt_harness.mjs` 加载真实 `app-core.js`);`scripts/browser_smoke.mjs` 删除
+  两条已知失败登记、改写 `CAUSE_LOGIN_PAGE_401` 事实并新增 1.7 / 3.15 / 8.4 检查。
+- **`scripts/browser_smoke.mjs`**:零依赖 Node >= 22 真实浏览器冒烟(经 DevTools Protocol 驱动无头
+  Chrome/Edge,照 exe 数据家目录做法在系统临时目录建 `HARNESS_HOME`,测试凭据每次随机,不带 LLM 变量),
+  覆盖登录、看板、五视图、侧栏/主题/AI 面板/弹窗/toast、评测、沉淀、三档宽度 × 亮暗主题、reduced-motion;
+  `scripts/README.md` 登记并新增 `tests/test_scripts_readme.py` 2 例约束测试引用清单与描述真实性。
+- **LLM 输出与调用健壮性(B1)**:`llm/runtime.py` 提取 `MAX_PROMPT_CHARS=6000` 单源,补齐响应字段
+  `.get()` 类型校验、缓存命中 dict 校验与重试异常元组(含 HTTPException/LLMError);`llm/workflows.py`
+  非 str 字段当空串、饱和值类型/有限性/范围治理、诊断 prompt 按整条记录预算并附闭合行与截断标记、
+  K=0 抛 `LLMError`、未送评审尾项统一归一与防幻觉过滤;`llm/mocks.py` 段解析非空非法 JSON/类型不符
+  抛 `LLMError` 并对 V/C float 容错;`tests/test_llm.py` 30→49。
+- **数据集摄取校验收口(B2)**:`scripts/import_dataset.py` 移除非数组 `segments` 静默强转并按类型报错、
+  CSV 行多列显式拒绝、`lane_count` 为不小于 1 的整数且 `capacity_per_lane`/`free_flow_speed` 大于 0、
+  JSON/CSV 统一 `utf-8-sig` 并捕获 `UnicodeDecodeError`、`captured_at` 只认 `YYYY-MM-DD HH:MM` 且旗标
+  优先按 `is None` 取值;`tests/test_import_dataset.py` 7→35;`scripts/README.md`、`pipeline/README.md` 同步。
+- **发布件版本对齐(B3)**:`docker-compose.yml` 镜像标签对齐(2.1.0→2.3.0,本发布随版本升 2.4.0);
+  `scripts/check_release.py` 版本断言由 4 处扩为 5 处(新增通用换行读取的 compose image 标签检查);
+  `tests/test_check_release.py` 5 例覆盖正向五处、三条反例与 CRLF;部署入口同步
+  `docs/DEPLOY.md`、`docs/GET-START.md`、`packaging/deploy-guide.md`(Linux 宿主机 `mkdir -p drafts llm_cache`
+  + `chown -R 1000:1000`、`/readyz` 健康检查、删去手动 `docker tag` 对号步骤)。
+- **主操作收敛与对比页空态行动入口(U10)**:任务区「+ 沉淀」固定为次按钮、AI 面板「生成草稿」
+  「生成诊断」改次按钮(草稿确认主按钮保持);对比页空态新增「去评测看板发起评测」按钮并绑定
+  `switchTab("dashboard")`;接线断言进 `tests/test_tokens.py` 与浏览器冒烟 3.10b/4.2c/6.1。
+- **手机 390 首屏与导航收口(U11)**:960px 档导航项 `flex:none` + `min-height:44px` 保住文字与热区并
+  扩入窄屏任务区收起规则;640px 档压缩品牌/导航/脚部外壳;`app-manage.js` 新增只读
+  `syncMobileTaskDefault` 与一次性 `matchMedia` change 监听,显式 `setTaskCollapsed` 清除自动标记;
+  窄屏由收起转展开时对 `#taskpanel` 调 `scrollIntoView({block:"start"})`;`tests/test_layout_css.py`
+  8→15(`TestMobileTaskExpand` 经 `tests/fixtures/taskpanel_expand_harness.mjs` 复现窄屏滚动/桌面不滚/
+  窄屏收起不滚);浏览器冒烟新增 7.390.mobile 与 1.8/6.3/7.1440.dark.cases.sem 检查。
+
+### Changed(变更)
+
+- 版本号 2.3.0 → 2.4.0(五处同步:根 `pyproject.toml` / `sdk/pyproject.toml` /
+  `sdk/harness_client/__init__.py` / `FastAPI(version=)` / `docker-compose.yml` 的 `image:` 标签);
+  `docs/openapi.json` 由 `scripts/export_openapi.py` 重导,`info.version` 随动为 2.4.0,路径/操作无 schema 漂移;
+- `sdk/dist/` wheel 与 sdist 重建并替换 2.3.0 旧构建:
+  `transportation_harness_sdk-2.4.0-py3-none-any.whl` / `.tar.gz`(wheel METADATA Version 2.4.0、
+  `__version__ = "2.4.0"`);`sdk/README.md` 文件表随动(版本、dist 文件名、五处同步说明);
+- 文档按维护矩阵同步:`README.md`(版本五处同步)、`docs/API.md`(样例版本、空评测集 400、改密下限 8~64 位)、
+  `webapp/static/help.html`(同口径)、`docs/ARCHITECTURE.md`(scripts 登记 `browser_smoke` 与前端行数)、
+  `docs/TESTING.md`(21 文件 423 例,前端测试命令)、`docs/GET-START.md`(版本与 423 数字)、
+  `docs/LLM.md`(49 例与新增治理覆盖)、`llm/README.md`(49 例)、`webapp/README.md`(文件行数、SW 缓存 v21、
+  `app.py:172` 挂载行号)、`tests/README.md`(用例分布、新增 4 个测试文件与 2 个 `.mjs` 桩)、
+  `AGENTS.md`「当前状态」(423 passed / 21 文件 / 2.4.0 五处同步 / 发布一致性五处)、`TODO.md`;
+- 复审修复:showApp 页签衔接改为只在视图过渡正常收场时恢复 `sessionStorage` 页签(被新过渡跳过时不抢切、
+  清理 900ms 兜底),`scripts/browser_smoke.mjs` 3.15 点击前等待过渡收场并在 settle 后断言;
+  `scripts/README.md` 测试引用段补 `backup.py` 并改写 `browser_smoke.mjs` 描述(实为两测试读取正文断言);
+  H1 补 `except Exception` 分支与 `tests/test_runner.py` 五类非 `OSError` 坏文件断言。
+
+### Fixed(缺陷修复)
+
+- `harness/judge.py` 容差边界误判;`harness/runner.py` 判分器异常中断整轮评测、非 `OSError` 数据集异常
+  穿出致 HTTP 500、`OSError` 路径泄露;`scripts/run_eval.py` 与 HTTP 边界空评测集继续产出 0/0 报告;
+- 看板双启动、视图过渡被抢时未捕获 `AbortError` 与 `showApp` 抢切旧页签;SW 预缓存漏 `apple-touch-icon`
+  与脚本引用版本不一致;登录页聚焦时序;
+- `scripts/import_dataset.py` 非数组 segments 静默变空、CSV 多列不报错、数值边界(0 分母/非整数车道)、
+  非 UTF-8 输入崩溃、`captured_at` 格式与空旗标回落;
+- LLM 响应畸形结构/非 dict/缓存污染/HTTPException 不重试或回 502 不稳定、诊断提示词超预算与尾项绕过
+  防幻觉、非 str 字段渲染成 `None`/数字、饱和值越界、Mock 段解析静默;
+- 令牌对比度不达 AA(U1 起点亮 `--t4` 对白卡 2.63、暗 `--t4` 对暗卡 3.34、侧栏标签 3.08)、焦点环不可见、
+  占位符与暗色状态胶囊对比度、筛选选中态缺失、主操作按钮语义泛化、390 导航文字被压没/热区不足、
+  窄屏任务区默认展开占首屏与展开后落视口上方;
+- `docker-compose.yml` 标签滞后、`check_release.py` 漏检 compose 标签、部署路线 B/B+ 的属主与健康检查
+  步骤漂移、`docs/API.md` 与 `help.html` 改密下限 6~64 位与 `webapp/auth.py` 的 8~64 位不一致。
+
+### 未做(转入 v2.4.1)
+
+- H2 与 B6(资产写入安全:同秒归档覆盖、case 沉淀非原子、取号回收、草稿确认竞态;与 B5 同改
+  `harness/storage.py` 与 `webapp/app.py`)及 B5 复审意见(鉴权比较 bytes 化、资产读取容错、
+  `tests/conftest.py` 的 `_CORRUPT`/`_LOGGED` 逐用例隔离、孤立代理项拒绝、diagnose 文档与 help 同文案);
+- B16(账号库持久化:HARNESS_AUTH_DIR、compose 账号卷、POSIX 0600 原子写)与 B17(备份覆盖面:
+  `--with-llm`、缺目录告警、损坏校验);
+- U9(动效收敛、触控热区、毛玻璃与外壳确定性缺陷)与 U3/U6/U5/U4(请求超时与 401 出口、toast 队列与
+  原生 dialog、外壳断点与三栏贴合、看板结论先行与进度带);
+- B7/B9/B10/B12(统一错误体与请求 ID/结构化日志、限流与 HTTP 缓存、会话可撤销与登录锁修正、长任务
+  异步 202+轮询)与 H3/H4/H5(自进化结论一致性、LLM 判分降级可见、管线零值守卫与分流落点);
+- 视觉复核第 1 条「结论先行」与第 2 条「自进化运行闭环」卡结构改造(四站环路/信号灯/车流点与产品
+  六步口径先定夺),以及 U7(看板图表、对比与回放收口)、W(欢迎/登录页、文档中心、`--hv-*` 并表、
+  help.html 改引 tokens.css、hero 扫光与毛玻璃清理)、F1(小程序 wxss 对齐)与登录页 `--hv-*` 余项;
+- 现有视觉遗留(旧装饰质感/渐变文字/毛玻璃、case 库标题截断与 1024 固定宽、toast 遮挡与无撤销、
+  登录页极光风、390 关键热区、结论句缺失等)随上述 U 项并入 v2.4.1,不在本版硬塞。
+
+### 验证(本机实测)
+
+- `python -X utf8 scripts/export_openapi.py` → OpenAPI 3.1.0 -> docs\openapi.json,路径数:31;
+  `python -X utf8 scripts/check_release.py` → 版本号一致:2.4.0 <- 5 处 / OpenAPI 无漂移 31 路径 /
+  `RELEASE CHECK PASS`;
+- `python -X utf8 -m pytest` → **423 passed, 1 warning in 32.25s**(warning 为已安装 fastapi 的
+  testclient 弃用提示,与本次改动无关);`python -X utf8 -m pytest --collect-only -q` → 21 文件 423 例;
+- `python -X utf8 -m ruff check .` → `All checks passed!`(退出码 0);
+  `python -X utf8 scripts/verify.py` 默认与 `--evalset evalset_scenario_rain` 均 `VERIFY PASS`;
+- `python -X utf8 -m build ./sdk` → 成功产出 2.4.0 wheel/sdist(2.3.0 旧构建已替换);
+- API 面实测:OpenAPI 31 路径 / 35 操作(`/api/*` 27 路径 / 31 操作);SDK AST 公开方法 30;
+  评测资产 18 replaycase / 2 评测集 / 6 数据集 / reports 30;
+- `python -X utf8 ../文档标准/check_docs.py Transportation_Harnesss` → 阻断 无,提醒 无(退出码 0)

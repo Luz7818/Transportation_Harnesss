@@ -806,6 +806,22 @@ async function journey1() {
     expectEq(st.outlineWidth, "2px", "#login-pass 的 outline-width");
     return `#login-user → Tab → #login-pass;outline ${st.outlineWidth} ${st.outlineStyle} ${st.outlineColor}`;
   });
+  /* 登录页补齐全主题 × 三档宽度截图:dark / 1024 / 390 均纳入验收 */
+  for (const vp of VIEWPORTS) {
+    await setViewport(vp);
+    for (const theme of THEMES) {
+      await check(`1.9.${vp.width}.${theme}`, `${vp.width}px · ${THEME_CN[theme]} · 登录页截图`, async () => {
+        await evaluate(`applyTheme(${q(theme)})`);
+        await waitFor(`__smoke.theme() === ${q(theme)}`, `主题变为 ${theme}`);
+        await waitFor(`${shown("#view-login")} && ${shown("#view-login .login-card")}`, "登录卡可见");
+        await settle();
+        return `已存 ${await screenshot("login")}`;
+      });
+    }
+  }
+  await setViewport(VIEWPORTS[0]);
+  await evaluate('applyTheme("light")');
+  await waitFor(`__smoke.theme() === "light"`, "登录页截图后还原亮色与 1440 视口");
 }
 
 async function journey2() {
@@ -835,7 +851,7 @@ async function journey2() {
   });
   const containers = [
     ["2.3", "KPI 容器可见", "#tab-dashboard .kpis", "#tab-dashboard .kpis .kpi", 4],
-    ["2.4", "图表容器可见(自进化闭环图)", "#tab-dashboard .loop", "#tab-dashboard .loop .step", 6],
+    ["2.4", "图表容器可见(自进化闭环图)", "#tab-dashboard .loop", "#tab-dashboard .loop .station", 4],
     ["2.5", "图表容器可见(版本卡片与得分条)", "#tab-dashboard .dash-grid", "#tab-dashboard .vcard", 1],
     ["2.6", "任务区可见(评测报告列表)", "#app .taskpanel", "#tp-head-slot .tp-head", 1],
     ["2.7", "侧栏可见", "#app .sidebar", ".nav-item[data-tab]", 5],
@@ -1229,8 +1245,16 @@ async function journey7() {
     }
     for (const theme of THEMES) {
       if ((await evaluate("__smoke.theme()")) !== theme) {
+        if (vp.width <= 640) {
+          await click("#mobile-menu-btn", "顶栏手机菜单按钮");
+          await waitFor(`document.querySelector("#app").classList.contains("mobile-menu-open")`, "手机菜单展开");
+        }
         await click("#theme-toggle", "侧栏主题按钮");
         await waitFor(`__smoke.theme() === "${theme}"`, `主题变为 ${theme}`);
+        if (vp.width <= 640) {
+          await evaluate("toggleMobileMenu(false)");
+          await waitFor(`!document.querySelector("#app").classList.contains("mobile-menu-open")`, "手机菜单收起");
+        }
       }
       await check(`7.${vp.width}.${theme}.theme`, `${vp.width}px:${THEME_CN[theme]}主题生效`, async () => {
         // applyHeroTheme()(app-core.js)按 data-theme 给欢迎页/登录页同步 hero-light:用它确认主题真的应用了
@@ -1306,6 +1330,148 @@ async function journey7() {
       }
     }
   }
+}
+
+async function journeyInteractions() {
+  /* 交互态截图表:AI 面板展开、改密弹窗、命令面板、hover/active/focus-visible、
+     任务区折叠/展开、toast 撤销、骨架屏 300ms 延迟与空/错/离线态 */
+  await setViewport(VIEWPORTS[0]);
+  await evaluate('applyTheme("light")');
+  await waitFor(`__smoke.theme() === "light"`, "交互态截图前回到亮色主题");
+  await gotoTab("dashboard");
+  await waitFor(`${shown("#tab-dashboard .kpis .kpi")}`, "看板渲染完成");
+
+  const aiShots = [[1440, "light"], [1440, "dark"], [1024, "light"], [390, "light"]];
+  for (const [width, theme] of aiShots) {
+    await check(`10.ai-open.${width}.${theme}`, `${width}px · ${THEME_CN[theme]} · AI 面板展开截图`, async () => {
+      const vp = VIEWPORTS.find(v => v.width === width);
+      await setViewport(vp);
+      await evaluate(`applyTheme(${q(theme)})`);
+      await gotoTab("dashboard");
+      await evaluate("setAiOpen(true)");
+      await waitFor(AI_OPEN, "AI 面板展开");
+      await settle();
+      const file = await screenshot("interaction-ai-open");
+      await evaluate("setAiOpen(false)");
+      await waitFor(AI_CLOSED, "AI 面板收起");
+      return `已存 ${file}`;
+    });
+  }
+  await setViewport(VIEWPORTS[0]);
+  await evaluate('applyTheme("light")');
+  await waitFor(`__smoke.theme() === "light"`, "交互态截图还原 1440 亮色");
+  await gotoTab("dashboard");
+
+  await check("10.password-modal", "改密弹窗截图", async () => {
+    await evaluate("openPasswordModal()");
+    await waitFor(`${shown("#modal-mask")}`, "改密弹窗可见");
+    await settle();
+    const file = await screenshot("interaction-password-modal");
+    await evaluate("closeModal()");
+    await waitFor(`${hidden("#modal-mask")}`, "改密弹窗关闭", 4000);
+    return `已存 ${file}`;
+  });
+
+  await check("10.cmdk", "命令面板截图", async () => {
+    await evaluate("openCmdk()");
+    await waitFor(`${shown("#cmdk-mask")} && ${shown("#cmdk-input")}`, "命令面板可见");
+    await settle();
+    const file = await screenshot("interaction-cmdk");
+    await evaluate("closeCmdk()");
+    await waitFor(`${hidden("#cmdk-mask")}`, "命令面板关闭", 4000);
+    return `已存 ${file}`;
+  });
+
+  await check("10.btn-states", "按钮 hover / active / focus-visible 截图", async () => {
+    await gotoTab("analyze");
+    await waitFor(`${shown("#tab-analyze .btn")}`, "分析按钮可见");
+    const rect = await evaluate(`(() => {
+      const el = document.querySelector("#tab-analyze .btn");
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: rect.x, y: rect.y });
+    await settle();
+    const hoverFile = await screenshot("interaction-btn-hover");
+    await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x: rect.x, y: rect.y, button: "left", clickCount: 1 });
+    await settle();
+    const activeFile = await screenshot("interaction-btn-active");
+    await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: rect.x, y: rect.y, button: "left", clickCount: 1 });
+    let focusFile = "focus-visible:未捕获";
+    try {
+      const { root } = await page.send("DOM.getDocument", { depth: 0 });
+      const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#tab-analyze .btn" });
+      await page.send("CSS.enable");
+      await page.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["focus-visible"] });
+      await settle();
+      focusFile = await screenshot("interaction-focus-visible");
+      await page.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+    } catch (e) {
+      await evaluate('document.querySelector("#tab-analyze .btn").focus()');
+      await settle();
+      focusFile = await screenshot("interaction-focus-visible");
+    }
+    return `已存 ${hoverFile} / ${activeFile} / ${focusFile}`;
+  });
+
+  await check("10.taskpanel", "任务区折叠 / 展开截图", async () => {
+    await gotoTab("dashboard");
+    await waitFor(`${shown("#tab-dashboard .kpis .kpi")}`, "看板渲染完成");
+    await evaluate("setTaskCollapsed(true)");
+    await waitFor(`document.querySelector("#app").classList.contains("task-collapsed") && !${shown("#taskpanel")}`,
+      "任务区折叠");
+    await settle();
+    const collapsedFile = await screenshot("interaction-task-collapsed");
+    await evaluate("setTaskCollapsed(false)");
+    await waitFor(`!document.querySelector("#app").classList.contains("task-collapsed")`, "任务区展开");
+    await settle();
+    const expandedFile = await screenshot("interaction-task-expanded");
+    return `已存 ${collapsedFile} / ${expandedFile}`;
+  });
+
+  await check("10.toast-undo", "toast 撤销态截图(8s 撤销按钮)", async () => {
+    await evaluate('toast("已沉淀 rc-0001 并加入评测集", false, { actionLabel: "撤销", duration: 8000 })');
+    await waitFor(`document.querySelector("#toast").classList.contains("show") && ${shown("#toast")}`,
+      "带撤销按钮的 toast 可见");
+    await settle();
+    const file = await screenshot("interaction-toast-undo");
+    await evaluate('document.querySelector("#toast").classList.remove("show")');
+    return `已存 ${file}`;
+  });
+
+  await check("10.skeleton", "骨架屏 300ms 延迟态截图", async () => {
+    await gotoTab("dashboard");
+    await waitFor(`${shown("#tab-dashboard .kpis .kpi")}`, "看板渲染完成");
+    await evaluate(`(() => {
+      window.__origFetch = window.fetch;
+      window.fetch = (...args) => new Promise(res => setTimeout(() => res(window.__origFetch(...args)), 900));
+      void renderDashboard();
+    })()`);
+    await waitFor(`__smoke.count("#tab-dashboard .skeleton") >= 1 && ${shown("#tab-dashboard .skeleton")}`,
+      "骨架屏在请求延迟期间可见");
+    const file = await screenshot("interaction-skeleton");
+    await waitFor(`__smoke.count("#tab-dashboard .kpis .kpi") >= 4`, "延迟请求完成后看板渲染", 8000);
+    await evaluate("window.fetch = window.__origFetch; delete window.__origFetch;");
+    return `已存 ${file}`;
+  });
+
+  await check("10.empty-error-offline", "空 / 错 / 离线态截图", async () => {
+    await gotoTab("settings");
+    await waitFor(`${shown("#tab-settings .card h3")}`, "设置页渲染完成");
+    const saved = await evaluate(`document.querySelector("#tab-settings").innerHTML`);
+    const files = [];
+    await evaluate(`document.querySelector("#tab-settings").innerHTML =
+      '<div class="card">' + emptyBox("activity", "暂无评测报告", "先运行一次评测生成基线报告") + '</div>'`);
+    await settle(); files.push(await screenshot("interaction-empty-state"));
+    await evaluate(`document.querySelector("#tab-settings").innerHTML =
+      '<div class="card"><div class="hint warn">' + icon("alert", 15) + '<span>加载失败:无法连接服务器,请确认服务已启动</span></div></div>'`);
+    await settle(); files.push(await screenshot("interaction-error-state"));
+    await evaluate(`document.querySelector("#tab-settings").innerHTML =
+      '<div class="card"><div class="hint warn">' + icon("alert", 15) + '<span>服务离线:展示的是离线缓存数据,恢复连接后自动刷新</span></div></div>'`);
+    await settle(); files.push(await screenshot("interaction-offline-state"));
+    await evaluate(`document.querySelector("#tab-settings").innerHTML = ${q(saved)}`);
+    return `已存 ${files.join(" / ")}`;
+  });
 }
 
 async function journey8() {
@@ -1510,6 +1676,7 @@ async function main() {
       await journey("5", "发起一次评测运行", journey5);
       await journey("6", "沉淀一条 case", journey6);
       await journey("7", "响应式:三档宽度 × 亮暗主题", journey7);
+      await journey("10", "交互态截图:AI/弹窗/命令面板/按钮态/任务区/toast/骨架/空错离线", journeyInteractions);
       await journey("8", "reduced-motion", journey8);
       await journey("9", "全程汇总", finalChecks);
     }

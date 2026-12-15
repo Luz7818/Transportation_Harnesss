@@ -125,16 +125,19 @@ class TestAiRail:
 
 
 class TestNarrowWorkbench:
-    def test_loop_steps_use_three_column_grid_and_nowrap_titles(self):
-        """窄容器(1024 默认 / 1440 手动展开 AI 栏)闭环改 3 列 × 2 行,4 字标题不许折成 3+1,箭头让位。"""
-        assert _values(APP_CSS, ".step .s-title", "white-space") == ["nowrap"], (
-            ".step .s-title 未禁止折行:窄容器里「收集反馈」会被折成 3+1")
+    def test_loop_ring_becomes_vertical_line_in_narrow_container(self):
+        """窄容器闭环改纵向站线:保留站名与副标题,不隐藏回流回路。"""
+        assert "nowrap" in _values(APP_CSS, ".station .s-title", "white-space"), (
+            "宽容器内闭环站名不应折行")
         blocks = _at_blocks(APP_CSS, "@container (max-width: 760px)")
         assert len(blocks) == 1, f"app.css 应有且只有一段 @container (max-width: 760px),实际 {len(blocks)} 段"
         narrow = blocks[0]
-        assert _values(narrow, ".loop", "grid-template-columns") == ["repeat(3, minmax(0, 1fr))"], (
-            "≤760 容器闭环未改 3 列网格:6 步挤在单行里标题仍会折行")
-        assert _values(narrow, ".s-arrow", "display") == ["none"], "≤760 容器闭环箭头没有隐藏,会占掉网格列位"
+        assert _values(narrow, ".loop-ring", "grid-template-columns") == ["1fr"], (
+            "≤760 容器闭环未转纵向站线")
+        assert _values(narrow, ".station .s-sub", "display") == [], (
+            "≤760 容器不得隐藏站点副标题/站名")
+        assert not _values(narrow, ".loopback", "display"), (
+            "≤760 容器不得隐藏回流回路")
 
     def test_case_form_row3_switches_to_two_columns_in_narrow_container(self):
         """容器 ≤520px 时三列表单改两列,输入框不再被压到 ~110px。"""
@@ -176,28 +179,31 @@ class TestMobileNavigationAndShell:
         narrow = blocks[0]
         assert "none" in _values(narrow, ".nav-item", "flex"), (
             "≤960px 的 .nav-item 未设 flex: none:8 项会被 flex 压缩,文字退化为 0 宽只剩图标")
-        assert "44px" in _values(narrow, ".nav-item", "min-height"), (
-            "≤960px 的 .nav-item 未设 min-height: 44px:每项高约 40px 低于触屏热区")
+        assert any("44px" in v for v in _values(narrow, ".nav-item", "min-height")), (
+            "≤960px 的 .nav-item 未设 44px 触屏热区(min-height)")
         assert _values(narrow, "#app.has-task.task-collapsed .taskpanel", "display") == ["none"], (
             "≤960px 缺少 #app.has-task.task-collapsed .taskpanel { display: none }:"
             "手机端任务区无法默认收起")
+        mask = _values(narrow, ".nav-scroll", "mask-image")
+        assert mask and "linear-gradient" in mask[0], "≤960px 横向导航缺少两端渐隐遮罩"
 
     def test_640_shell_compression(self):
-        """≤640px 压缩品牌 / 导航 / 脚部,把首屏高度还给标题 → KPI → 入口磁贴。"""
+        """≤640px 品牌并入顶栏标题行,状态/主题/账号收进菜单按钮,首屏还给标题。"""
         blocks = _at_blocks(APP_CSS, "@media (max-width: 640px)")
         assert len(blocks) == 1, f"app.css 应有且只有一段 @media (max-width: 640px),实际 {len(blocks)} 段"
         narrow = blocks[0]
-        assert _values(narrow, ".sidebar .brand", "padding") == ["10px 12px"], (
-            "≤640px .sidebar .brand 的 padding 应为 10px 12px,实际 "
-            f"{_values(narrow, '.sidebar .brand', 'padding')}")
-        assert _values(narrow, ".brand .bt span", "display") == ["none"], (
-            "≤640px 品牌副标题 .brand .bt span 应隐藏(display: none)")
-        assert _values(narrow, ".nav-scroll", "padding") == ["6px 10px"], (
-            f"≤640px .nav-scroll 的 padding 应为 6px 10px,实际 {_values(narrow, '.nav-scroll', 'padding')}")
-        assert _values(narrow, ".side-foot", "padding") == ["8px 12px"], (
-            f"≤640px .side-foot 的 padding 应为 8px 12px,实际 {_values(narrow, '.side-foot', 'padding')}")
-        assert _values(narrow, ".side-foot", "gap") == ["8px 14px"], (
-            f"≤640px .side-foot 的 gap 应为 8px 14px,实际 {_values(narrow, '.side-foot', 'gap')}")
+        assert _values(narrow, ".sidebar .brand", "display") == ["none"], (
+            "≤640px 应隐藏独立品牌行,让品牌并入顶栏标题行")
+        assert _values(narrow, ".mobile-brand", "display") == ["block"]
+        assert _values(narrow, ".mobile-menu-btn", "display") == ["inline-flex"]
+        assert _values(narrow, ".side-foot", "display") == ["none"], (
+            "≤640px 侧栏脚部默认收进菜单按钮")
+        assert _values(narrow, ".nav-scroll", "padding") == ["var(--sp-2) var(--sp-4)"], (
+            f"≤640px .nav-scroll 应取间距令牌,实际 {_values(narrow, '.nav-scroll', 'padding')}")
+        assert _values(narrow, ".side-foot", "padding") == ["var(--sp-3) var(--sp-5)"], (
+            f"≤640px .side-foot 应取间距令牌,实际 {_values(narrow, '.side-foot', 'padding')}")
+        assert _values(narrow, ".side-foot", "gap") == ["var(--sp-3) var(--sp-6)"], (
+            f"≤640px .side-foot 的 gap 应取间距令牌,实际 {_values(narrow, '.side-foot', 'gap')}")
 
 
 class TestMobileTaskDefault:

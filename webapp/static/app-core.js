@@ -62,13 +62,13 @@ const fmtTs = s => {
   const hm = d.length >= 12 ? ` ${d.slice(8, 10)}:${d.slice(10, 12)}` : "";
   return (y === String(new Date().getFullYear()) ? `${mo}-${da}` : `${y}-${mo}-${da}`) + hm;
 };
-const lvPill = lv => `<span class="lv lv-${LV_KEY[lv] || "x"}"><i></i>${esc(lv)}</span>`;
-const pill = p => p === null || p === undefined ? `<span class="pill na">—</span>`
-  : (p ? `<span class="pill pass">${icon("check", 12)}PASS</span>` : `<span class="pill fail">${icon("x", 12)}FAIL</span>`);
+const lvPill = lv => `<span class="sig lv lv-${LV_KEY[lv] || "x"}"><i></i>${esc(lv)}</span>`;
+const pill = p => p === null || p === undefined ? `<span class="sig state-neutral"><i></i>—</span>`
+  : (p ? `<span class="sig state-ok"><i></i>PASS</span>` : `<span class="sig state-bad"><i></i>FAIL</span>`);
 const deltaTag = d => d > 0.0005 ? `<span class="delta up">▲ ${pct(d)}</span>`
   : (d < -0.0005 ? `<span class="delta down">▼ ${pct(-d)}</span>` : `<span class="delta zero">持平</span>`);
-const stopTag = reason => /全部通过/.test(reason) ? `<span class="tag ok">${icon("check", 12)}${esc(reason)}</span>`
-  : /收益/.test(reason) ? `<span class="tag">${icon("clock", 12)}${esc(reason)}</span>` : `<span class="tag warn">${icon("alert", 12)}${esc(reason)}</span>`;
+const stopTag = reason => /全部通过/.test(reason) ? `<span class="sig state-ok"><i></i>${esc(reason)}</span>`
+  : /收益/.test(reason) ? `<span class="sig state-neutral"><i></i>${esc(reason)}</span>` : `<span class="sig state-warn"><i></i>${esc(reason)}</span>`;
 const emptyBox = (ico, title, sub, action = "") =>
   `<div class="empty"><div class="e-ico">${icon(ico, 26)}</div><div class="e-t">${title}</div><div class="e-s">${sub}</div>${action}</div>`;
 
@@ -99,11 +99,34 @@ async function api(url, body, method, quiet) {
   }
   return res.json();
 }
-function toast(msg, isErr = false) {
+function toast(msg, isErr = false, opts = {}) {
   const el = $("#toast");
-  el.innerHTML = `${icon(isErr ? "alert" : "check", 16)}<span>${esc(msg)}</span>`;
+  const action = opts.actionLabel
+    ? `<button type="button" class="toast-act">${esc(opts.actionLabel)}</button>` : "";
+  el.innerHTML = `${icon(isErr ? "alert" : "check", 16)}<span>${esc(msg)}</span>${action}`;
   el.classList.toggle("err", isErr); el.classList.add("show");
-  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 3400);
+  const actBtn = el.querySelector(".toast-act");
+  if (actBtn) actBtn.addEventListener("click", async () => {
+    clearTimeout(el._t); el.classList.remove("show");
+    if (typeof opts.onAction === "function") await opts.onAction();
+  });
+  clearTimeout(el._t);
+  const duration = opts.duration || (opts.actionLabel ? 8000 : 3400);
+  el._t = setTimeout(() => el.classList.remove("show"), duration);
+}
+/* 结论先行条:全站顶部的数据结论 + 唯一主操作 */
+function setConclusion(html, actionLabel, actionFn, subHtml = "") {
+  const box = $("#page-conclusion");
+  if (!box) return;
+  if (!html) {
+    box.hidden = true; box.innerHTML = ""; window.__conclusionAction = null; return;
+  }
+  box.hidden = false;
+  window.__conclusionAction = typeof actionFn === "function" ? actionFn : null;
+  box.innerHTML = `<div class="concl-text">${html}${subHtml ? `<small>${subHtml}</small>` : ""}</div>`
+    + (actionLabel
+      ? `<button class="btn concl-action" type="button" onclick="window.__conclusionAction && window.__conclusionAction(this)">${esc(actionLabel)}</button>`
+      : "");
 }
 /* 下载 / 复制:导出报告、导出 case、命令面板共用 */
 function downloadJson(name, data) {
@@ -174,26 +197,7 @@ function whenReady(get, cb, timeout = 6000) {
     setTimeout(tick, 70);
   })();
 }
-/* KPI 数字滚动(尊重系统减弱动态;后台页签 rAF 暂停,直接落终值,不允许停在 0) */
-function runCountUps(scope = document) {
-  const els = [...scope.querySelectorAll("[data-countup]")];
-  const finish = () => els.forEach(el => { el.textContent = Math.round(parseFloat(el.dataset.countup) || 0); });
-  const reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduced || document.hidden) { finish(); return; }
-  els.forEach(el => {
-    const target = parseFloat(el.dataset.countup);
-    if (isNaN(target)) return;
-    const t0 = performance.now(), dur = 650;
-    const tick = t => {
-      const p = Math.min((t - t0) / dur, 1), e = 1 - Math.pow(1 - p, 3);
-      el.textContent = Math.round(target * e);
-      if (p < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
-}
-/* 进度条从 0 滑向目标值:渲染时先置 0 宽 + data-w,双 rAF 确保初始态提交后再赋终值,
-   令宽度过渡真正播放;后台页签 rAF 不走针 → 立即落地,另挂兜底定时(幂等)防渲染帧被抑制 */
+/* 进度条从 0 滑向目标值:保留简短宽度反馈,不改变布局语义 */
 function animateBars(scope = document) {
   const apply = () => scope.querySelectorAll("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
   if (document.hidden) { apply(); return; }
@@ -203,64 +207,16 @@ function animateBars(scope = document) {
 
 function switchTab(tab) {
   try { sessionStorage.setItem("harness_tab", tab); } catch {}  // 刷新工作台后恢复所在页签
-  /* 导航高亮与标题即时反馈,不随内容动画等待 */
   $$(".nav-item[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
   const [t, sub] = TITLES[tab];
   $("#page-title").textContent = t; $("#page-sub").textContent = sub;
-  for (const el of [$("#page-title"), $("#page-sub")]) {   // 标题随内容轻浮起,而非瞬间换字
-    el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap");
-  }
-
-  /* 方向感:沿导航向下切换 → 新内容自下方滑入、旧页向上让位;向上切换反之 */
-  const TAB_ORDER = ["dashboard", "cases", "compare", "analyze", "settings"];
-  const current = document.querySelector("main section.page.active");
-  const goingDown = !current
-    || TAB_ORDER.indexOf(tab) >= TAB_ORDER.indexOf(current.id.replace("tab-", ""));
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  const applySwap = () => {
-    const [t, sub] = TITLES[tab];
-    $("#page-title").textContent = t; $("#page-sub").textContent = sub;
-    for (const el of [$("#page-title"), $("#page-sub")]) {   // 回退路径:标题轻浮起(VT 路径由快照融合接管)
-      el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap");
-    }
-    /* 覆盖层交叉淡化(仅无 View Transitions 的回退路径);连点防竞态 */
-    $$("main section.leaving").forEach(s => {
-      clearTimeout(s._leaveT);
-      s.classList.remove("leaving", "leaving-up", "leaving-down");
-    });
-    $$("main section").forEach(s => {
-      s.classList.remove("enter-up", "enter-down");
-      if (s.id === "tab-" + tab) {
-        void s.offsetWidth;   // 同页签重进时入场动画也能重放
-        s.classList.add(goingDown ? "enter-up" : "enter-down");
-      }
-      s.classList.toggle("active", s.id === "tab-" + tab);
-    });
-    if (!canViewTransition() && current && current.id !== "tab-" + tab && current.childElementCount > 0 && !reduced) {
-      current.classList.add(goingDown ? "leaving-up" : "leaving-down");
-      clearTimeout(current._leaveT);
-      current._leaveT = setTimeout(() =>
-        current.classList.remove("leaving", "leaving-up", "leaving-down"), 280);
-    }
-    $("#scroll-area").scrollTo({ top: 0 });
-    const hasTask = !!TASK_RENDERERS[tab];
-    $("#app").classList.toggle("has-task", hasTask);
-    if (hasTask) {
-      TASK_RENDERERS[tab]();   // 任务页:同时渲染左栏列表与中栏工作区
-      const tp = $("#taskpanel");   // 任务区随页签整块浮入;播完摘除,选中/筛选重绘不重播
-      tp.classList.remove("tp-enter"); void tp.offsetWidth; tp.classList.add("tp-enter");
-      clearTimeout(switchTab._tpT);
-      switchTab._tpT = setTimeout(() => tp.classList.remove("tp-enter"), 700);
-    } else renderers[tab]();
-  };
-
-  /* 主路径:View Transitions 快照形变(旧页没入景深 / 新页抵达对焦);
-     回退路径:无该 API 的浏览器走覆盖层交叉淡化 */
-  if (canViewTransition()) {
-    document.documentElement.dataset.navDir = goingDown ? "down" : "up";
-    withViewTransition(applySwap);
-  } else applySwap();
+  setConclusion("正在汇总当前评测状态…", null);   // 各渲染器完成取数后写入带基线的结论句
+  $$("main section").forEach(s => s.classList.toggle("active", s.id === "tab-" + tab));
+  $("#scroll-area").scrollTo({ top: 0 });
+  const hasTask = !!TASK_RENDERERS[tab];
+  $("#app").classList.toggle("has-task", hasTask);
+  if (hasTask) TASK_RENDERERS[tab]();   // 任务页:同时渲染左栏列表与中栏工作区
+  else renderers[tab]();
 }
 
 /* 减弱动态开关:动效注入/回放直出/轨道环共用(原在进化回放分节,拆分时上移至基础层) */
@@ -347,45 +303,20 @@ function toggleTheme(clickX, clickY) {
   } else toggleTheme._vt = null;
 }
 
-/* 视图切换(开始页 ↔ 登录 ↔ 工作台):纵深推进 —— 按视图层级定方向 */
-const VIEW_DEPTH = { welcome: 0, login: 1, app: 2 };
+/* 视图切换(开始页 ↔ 登录 ↔ 工作台):即时显隐,不做纵深推拉 */
 function showView(name) {
-  const prev = Object.keys(views).find(k => !views[k].classList.contains("hidden"));
-  const applySwap = () => {
-    for (const [k, el] of Object.entries(views)) {
-      if (k === name) {
-        clearTimeout(el._hideT);   // 取消尚未完成的退场,防止把当前视图藏掉
-        el.classList.remove("closing", "hidden");
-      } else if (!el.classList.contains("hidden")) {
-        if (canViewTransition()) {  // VT:退场交给快照,直接归位
-          clearTimeout(el._hideT);
-          el.classList.remove("closing");
-          el.classList.add("hidden");
-        } else animateHide(el);     // 回退:旧视图淡出,与新视图入场交叠为交叉淡化
-      }
+  for (const [k, el] of Object.entries(views)) {
+    if (k === name) {
+      clearTimeout(el._hideT);
+      el.classList.remove("closing", "hidden");
+    } else if (!el.classList.contains("hidden")) {
+      clearTimeout(el._hideT);
+      el.classList.remove("closing");
+      el.classList.add("hidden");
     }
-    try { sessionStorage.setItem("harness_view", name); } catch {}  // 供刷新后就地恢复
-  };
-
-  if (prev && prev !== name && canViewTransition()) {
-    delete document.documentElement.dataset.navDir;   // 页签形变标记不带入视图形变
-    document.documentElement.dataset.vt = VIEW_DEPTH[name] > VIEW_DEPTH[prev] ? "in" : "out";
-    const vt = withViewTransition(applySwap);
-    if (vt) {
-      showView._vt = vt;
-      vt.finished.finally(() => {   // 只清理自己那次的标记,避免误删后一次切换的
-        if (showView._vt === vt) {
-          // 主题揭示(data-vt="theme")与视图切换共用本属性:只摘自己的取值
-          if (document.documentElement.dataset.vt === "in" || document.documentElement.dataset.vt === "out")
-            delete document.documentElement.dataset.vt;
-          showView._vt = null;
-        }
-      }).catch(() => {});
-    } else showView._vt = null;
-  } else {
-    applySwap();
-    showView._vt = null;
   }
+  try { sessionStorage.setItem("harness_view", name); } catch {}  // 供刷新后就地恢复
+  showView._vt = null;
 }
 function showWelcome() { showView("welcome"); }
 function showLogin() {
@@ -505,12 +436,11 @@ async function loadHealth(silent = false) {
       ? `${icon("unlock", 13)} 演示模式` : `${icon("lock", 13)} 登录模式`;
     $("#login-hint").style.display = h.default_credentials ? "block" : "none";
     const ws = $("#welcome-stats");
-    if (ws && !silent) {   // 心跳静默模式不重绘欢迎页数字,避免计数动画周期性重播
+    if (ws && !silent) {
       ws.innerHTML = `
-      <div class="hstat"><b>${icon("database", 18)}<span class="num" data-countup="${h.case_count}">0</span></b>replaycase 用例</div>
-      <div class="hstat"><b>${icon("filetext", 18)}<span class="num" data-countup="${h.report_count}">0</span></b>评测报告归档</div>
-      <div class="hstat"><b>${icon("branch", 18)}<span class="num" data-countup="${h.versions.length}">0</span></b>管线版本</div>`;
-      runCountUps(ws);   // 首屏数字滚动,与级联入场同步
+      <div class="hstat"><b>${icon("database", 18)}<span class="num">${h.case_count}</span></b>replaycase 用例</div>
+      <div class="hstat"><b>${icon("filetext", 18)}<span class="num">${h.report_count}</span></b>评测报告归档</div>
+      <div class="hstat"><b>${icon("branch", 18)}<span class="num">${h.versions.length}</span></b>管线版本</div>`;
     }
   } catch {
     _healthFails++;
@@ -647,26 +577,14 @@ document.addEventListener("pointerdown", e => {
   r.addEventListener("animationend", () => r.remove(), { once: true });
   setTimeout(() => r.remove(), 820);   // 兜底:动画被全局规则停用等极端情况下也不残留
 }, { passive: true });
-/* ============ 卡片「探照灯」跟随悬停 ============ */
-/* document 级单一 pointermove 委托 + rAF 节流:把光斑坐标(卡片局部系)写进最近 .card/.vcard
-   的 --mx/--my,渐变与淡入淡出全在 CSS(app.css 探照灯块)。REDUCED 载入快照为真不注册;
-   触屏由 @media (hover:none) 整组不渲染;无 JS 时仅损失光斑,底色 hover 与带色阴影不受影响 */
-if (!REDUCED) {
-  let spotRaf = 0, spotCard = null, spotX = 0, spotY = 0;
-  document.addEventListener("pointermove", (e) => {
-    spotCard = e.target.closest ? e.target.closest(".card, .vcard") : null;
-    if (!spotCard) return;
-    spotX = e.clientX; spotY = e.clientY;
-    if (spotRaf) return;
-    spotRaf = requestAnimationFrame(() => {
-      spotRaf = 0;
-      const r = spotCard.getBoundingClientRect();
-      spotCard.style.setProperty("--mx", `${Math.round(spotX - r.left)}px`);
-      spotCard.style.setProperty("--my", `${Math.round(spotY - r.top)}px`);
-    });
-  }, { passive: true });
-}
 /* ============ 导航 ============ */
+/* 手机菜单:状态/主题/账号收进顶栏菜单按钮(≤640px) */
+function toggleMobileMenu(force) {
+  const app = $("#app"), btn = $("#mobile-menu-btn");
+  const next = force === undefined ? !app.classList.contains("mobile-menu-open") : !!force;
+  app.classList.toggle("mobile-menu-open", next);
+  if (btn) btn.setAttribute("aria-expanded", String(next));
+}
 const TITLES = {
   dashboard: ["评测看板", "评测驱动迭代:基线 → 最多 2 轮 → 验证无回归 → 归档报告"],
   cases: ["Case 管理", "闭环第 1-2 步:把线上反馈沉淀为可重放的评测用例"],
@@ -678,7 +596,7 @@ const TITLES = {
 $$("[data-ico]").forEach(el => { el.innerHTML = icon(el.dataset.ico, el.dataset.icoSize || 18); });
 document.querySelector(".nav-scroll").addEventListener("click", e => {
   const btn = e.target.closest("button[data-tab]");
-  if (btn) switchTab(btn.dataset.tab);
+  if (btn) { toggleMobileMenu(false); switchTab(btn.dataset.tab); }
 });
 // AI 右栏侧轨:任何页面都可展开 / 收起智能助手
 $("#ai-rail").addEventListener("click", () => setAiOpen());

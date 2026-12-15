@@ -45,6 +45,24 @@ def _reset_login_guard():
     from webapp import auth as auth_mod
 
     auth_mod._login_guard.clear()
+    rate_guard = getattr(auth_mod, "_login_rate", None)
+    if rate_guard is not None:
+        rate_guard.clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_storage_corrupt_state():
+    """损坏资产记录是进程内共享状态,逐用例清零,避免用例间串扰。"""
+    from harness import storage
+
+    collections = [getattr(storage, name, None) for name in ("_CORRUPT", "_LOGGED")]
+    for collection in collections:
+        if collection is not None:
+            collection.clear()
+    yield
+    for collection in collections:
+        if collection is not None:
+            collection.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -98,8 +116,10 @@ def make_client(tmp_path, monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    def _make(client_host: str = "testclient") -> TestClient:
-        return TestClient(app_mod.app, client=(client_host, 50000))
+    def _make(client_host: str = "testclient",
+              raise_server_exceptions: bool = True) -> TestClient:
+        return TestClient(app_mod.app, client=(client_host, 50000),
+                          raise_server_exceptions=raise_server_exceptions)
 
     return _make
 

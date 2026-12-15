@@ -74,10 +74,10 @@ class TestAuthFlow:
                           headers={"Authorization": f"Bearer {token[:-2]}xx"}).status_code == 401
         assert client.get("/api/cases", headers={"Authorization": f"bearer {token}"}).status_code == 200
 
-    def test_logout_keeps_bearer_token_valid_until_expiry(self, bearer_client):
-        """登出只清 Cookie;HMAC 会话令牌是无状态的,到期前依旧有效(小程序契约需知)。"""
+    def test_logout_revokes_bearer_token(self, bearer_client):
+        """登出递增 session_epoch:同一枚 Bearer 令牌立即失效,不再有效到 7 天到期。"""
         assert bearer_client.post("/api/auth/logout", json={}).status_code == 200
-        assert bearer_client.get("/api/cases").status_code == 200
+        assert bearer_client.get("/api/cases").status_code == 401
 
     def test_expired_bearer_token_rejected(self, bearer_client, monkeypatch):
         from webapp import app as app_mod
@@ -468,3 +468,165 @@ class TestBatchOpsAndDiff:
         assert body["missing"] == ["rc-9999"]
         remaining = {c["case_id"] for c in authed_client.get("/api/cases").json()}
         assert not set(ids) & remaining
+
+
+class TestReleaseHardening:
+    """发布前验收缺陷的后端回归。"""
+
+    def test_non_ascii_login_username_is_401_not_500(self, make_client):
+        with make_client(raise_server_exceptions=False) as tc:
+            resp = tc.post("/api/auth/login", json={"username": "管理员", "password": "x"})
+            assert resp.status_code == 401, resp.text
+
+    def test_non_ascii_api_token_header_is_401_not_500(self, make_client):
+        with make_client(raise_server_exceptions=False) as tc:
+            resp = tc.get("/api/cases", headers={b"X-API-Token": b"\xe9"})
+            assert resp.status_code == 401, resp.text
+
+    def test_login_cookie_is_samesite_strict(self, client, admin_credentials):
+        username, password = admin_credentials
+        resp = client.post("/api/auth/login", json={"username": username, "password": password})
+        assert resp.status_code == 200
+        assert "samesite=strict" in resp.headers["set-cookie"].lower()
+
+    def test_change_password_returns_new_token_and_revokes_old(self, client, admin_credentials,
+                                                              monkeypatch):
+        import copy
+
+        import webapp.app as app_mod
+
+        monkeypatch.setattr(app_mod, "_AUTH_STORE", copy.deepcopy(app_mod._AUTH_STORE))
+        username, password = admin_credentials
+        login = client.post("/api/auth/login", json={"username": username, "password": password})
+        old_token = login.json()["token"]
+        resp = client.post("/api/auth/password", json={
+            "old_password": password, "new_password": "brand-new-pw-1"})
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body.get("token") and body["token"] != old_token
+        assert "samesite=strict" in resp.headers["set-cookie"].lower()
+        client.cookies.clear()
+        assert client.get("/api/cases", headers={
+            "Authorization": f"Bearer {old_token}"}).status_code == 401
+        assert client.get("/api/cases", headers={
+            "Authorization": f"Bearer {body['token']}"}).status_code == 200
+
+    def test_login_rate_limit_returns_429_with_retry_after(self, client, monkeypatch):
+        from webapp import auth as auth_mod
+
+        monkeypatch.setattr(auth_mod, "LOGIN_RATE_LIMIT", 3)
+        for _ in range(3):
+            resp = client.post("/api/auth/login",
+                               json={"username": "admin", "password": "wrong"})
+            assert resp.status_code == 401
+        resp = client.post("/api/auth/login", json={"username": "admin", "password": "wrong"})
+        assert resp.status_code == 429
+        assert int(resp.headers.get("Retry-After", "0")) >= 1
+
+    def test_oversized_request_body_returns_413(self, client):
+        big = "x" * (1024 * 1024 + 64)
+        resp = client.post("/api/cases", json={
+            "title": big, "label": "l", "dataset_name": "base",
+            "segment": "S-01", "expected_level": "畅通"})
+        assert resp.status_code == 413
+
+    def test_pydantic_max_length_rejects_overlong_login(self, client):
+        resp = client.post("/api/auth/login",
+                           json={"username": "a" * 500, "password": "x"})
+        assert resp.status_code == 422
+
+    def test_corrupt_assets_do_not_poison_endpoints(self, authed_client, hermetic_storage,
+                                                    monkeypatch, tmp_path, capsys):
+        bad_case = hermetic_storage["cases"] / "坏" / "broken.json"
+        bad_case.parent.mkdir(parents=True, exist_ok=True)
+        bad_case.write_text("{half", encoding="utf-8")
+        (hermetic_storage["evalsets"] / "broken.json").write_text("{half", encoding="utf-8")
+        (hermetic_storage["reports"] / "report_broken.json").write_text(
+            "{half", encoding="utf-8")
+        (hermetic_storage["reports"] / "evolution_broken.json").write_text(
+            "{half", encoding="utf-8")
+        data_dir = tmp_path / "datasets"
+        data_dir.mkdir()
+        (data_dir / "bad.json").write_text("{half", encoding="utf-8")
+        monkeypatch.setattr("harness.storage.DATA_DIR", data_dir)
+
+        cases = authed_client.get("/api/cases")
+        assert cases.status_code == 200 and len(cases.json()) >= 13
+        assert all(c["case_id"] != "broken" for c in cases.json())
+        health = authed_client.get("/api/health")
+        assert health.status_code == 200
+        assert health.json()["case_corrupt"] == 1
+        for path in ("/api/activity", "/api/evalsets", "/api/reports",
+                     "/api/evolutions", "/api/datasets"):
+            resp = authed_client.get(path)
+            assert resp.status_code == 200, (path, resp.text)
+        assert "[warn]" in capsys.readouterr().out
+
+    def test_compare_missing_report_404_no_path_leak(self, authed_client, hermetic_storage):
+        resp = authed_client.get("/api/compare?a=no_such_a&b=no_such_b")
+        assert resp.status_code == 404
+        detail = resp.json()["detail"]
+        assert "no_such_a" in detail
+        assert "reports" not in detail and "Errno" not in detail
+        assert ":\\" not in detail and "/" not in detail
+        authed_client.post("/api/eval/run", json={"version": "v2"})
+        rid = authed_client.get("/api/reports").json()[0]["report_id"]
+        resp = authed_client.get(f"/api/compare?a={rid}&b=no_such_b")
+        assert resp.status_code == 404
+        detail = resp.json()["detail"]
+        assert "no_such_b" in detail
+        assert "reports" not in detail and "Errno" not in detail and ":\\" not in detail
+
+    def test_diagnose_unknown_and_empty_evalset(self, authed_client, hermetic_storage):
+        resp = authed_client.post("/api/llm/diagnose",
+                                  json={"version": "v2", "evalset": "no_such_evalset"})
+        assert resp.status_code == 404
+        assert "no_such_evalset" in resp.json()["detail"]
+        (hermetic_storage["evalsets"] / "evalset_empty.json").write_text(json.dumps({
+            "evalset_id": "evalset_empty", "description": "empty", "case_ids": []}),
+            encoding="utf-8")
+        resp = authed_client.post("/api/llm/diagnose",
+                                  json={"version": "v2", "evalset": "evalset_empty"})
+        assert resp.status_code == 400
+        assert "为空" in resp.json()["detail"]
+
+    def test_create_case_atomic_when_evalset_update_fails(self, make_client, hermetic_storage,
+                                                          admin_credentials):
+        from harness import storage
+
+        username, password = admin_credentials
+        manifest = hermetic_storage["evalsets"] / "evalset_v1.json"
+        backup = manifest.read_text(encoding="utf-8")
+        manifest.unlink()
+        before = set(hermetic_storage["cases"].glob("*/*.json"))
+        body = {"title": "原子测试", "label": "阈值错误", "dataset_name": "base",
+                "segment": "S-01", "expected_level": "畅通"}
+        with make_client(raise_server_exceptions=False) as tc:
+            assert tc.post("/api/auth/login", json={
+                "username": username, "password": password}).status_code == 200
+            resp = tc.post("/api/cases", json=body)
+            assert resp.status_code >= 400
+            assert set(hermetic_storage["cases"].glob("*/*.json")) == before, (
+                "评测集更新失败不得留下孤儿 case")
+            manifest.write_text(backup, encoding="utf-8")
+            resp = tc.post("/api/cases", json=body)
+            assert resp.status_code == 200, resp.text
+            cid = resp.json()["case"]["case_id"]
+            assert len(set(hermetic_storage["cases"].glob("*/*.json"))) == len(before) + 1
+            assert cid in storage.load_evalset("evalset_v1")["case_ids"]
+
+    def test_analyze_zero_volume_dataset_ok(self, authed_client, hermetic_storage,
+                                            tmp_path, monkeypatch):
+        from harness import storage
+
+        data_dir = tmp_path / "zero_data"
+        data_dir.mkdir()
+        (data_dir / "zero.json").write_text(json.dumps({"segments": [{
+            "segment_id": "Z-1", "name": "零流量段", "length_km": 1.0, "lane_count": 2,
+            "capacity_per_lane": 1600, "volume": 0, "speed": 40,
+            "free_flow_speed": 60}]}), encoding="utf-8")
+        monkeypatch.setattr(storage, "DATA_DIR", data_dir)
+        resp = authed_client.post("/api/analyze",
+                                  json={"version": "v2", "dataset_name": "zero"})
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["global_congestion_index"] is None

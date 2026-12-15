@@ -156,8 +156,8 @@ class TestShellConsistency:
 
 
 class TestShowAppTabResume:
-    """showApp 从欢迎页进工作台时,页签恢复链在视图过渡正常收场上;
-    过渡被用户点击其它页签抢先跳过(AbortError)时不得再抢切回 sessionStorage 里的旧页签。"""
+    """showApp 从欢迎页进工作台时即时恢复页签(视图切换已去纵深转场,不再走 View Transition);
+    进入后立刻切去其它页签,旧页签不得被任何延迟回调抢回。"""
 
     def _run_harness(self) -> dict:
         node = shutil.which("node")
@@ -170,17 +170,19 @@ class TestShowAppTabResume:
         assert proc.returncode == 0, f"前端回归驱动器失败:\n{proc.stderr or proc.stdout}"
         return json.loads(proc.stdout)
 
-    def test_skipped_view_transition_does_not_steal_tab(self):
+    def test_instant_view_switch_does_not_steal_tab(self):
         r = self._run_harness()["skip"]
-        assert r["viewTransitions"][0] == "skipped", f"场景未触发跳过旧过渡: {r}"
-        assert r["immediate"] == ["cases"], (
-            f"过渡被跳过时 showApp 仍抢切页签:switchTab 调用序列 {r['immediate']}")
-        assert r["later"] == ["cases"], f"900ms 兜底迟到又把页签切回去:switchTab 调用序列 {r['later']}"
+        assert r["viewTransitions"] == [], f"视图切换不应再创建 View Transition: {r}"
+        assert r["immediate"][-1] == "cases", (
+            f"立刻切到 Case 管理后应停在 cases:switchTab 调用序列 {r['immediate']}")
+        assert r["later"] == r["immediate"], (
+            f"旧页签恢复不得在延迟后抢回:switchTab 调用序列 {r['later']}")
         assert r["storedTab"] == "cases", f"最终 sessionStorage.harness_tab={r['storedTab']},应为 cases"
 
     def test_normal_completion_still_restores_tab(self):
         r = self._run_harness()["finish"]
-        assert r["immediate"] == ["settings"], f"正常收场后应恢复设置页签: {r}"
+        assert r["viewTransitions"] == [], f"视图切换不应再创建 View Transition: {r}"
+        assert r["immediate"] == ["settings"], f"应即时恢复设置页签: {r}"
         assert r["later"] == ["settings"], f"恢复后不应重复切页签: {r}"
         assert r["storedTab"] == "settings"
 

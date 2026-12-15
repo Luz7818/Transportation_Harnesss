@@ -460,7 +460,7 @@ curl -H <span class="s">"X-API-Token: &lt;你的令牌&gt;"</span> http://127.0.
 <pre>{ <span class="k">"old_password"</span>: <span class="s">"<当前口令>"</span>, <span class="k">"new_password"</span>: <span class="s">"<新口令>"</span> }</pre></div>
       <h4>响应 200</h4><div class="code-block"><div class="code-head"><span>JSON</span><button class="copy-btn">复制</button></div>
 <pre>{ <span class="k">"ok"</span>: true }   <span class="c">// 同时重签会话 Cookie,当前登录不中断</span></pre></div>
-      <h4>错误</h4><p><code class="inline">400</code> 原密码不正确 / 新密码长度需 6~64 位</p>
+      <h4>错误</h4><p><code class="inline">400</code> 原密码不正确 / 新密码长度需 8~64 位</p>
     </div>
   </div>
 </section>
@@ -492,7 +492,7 @@ curl -H <span class="s">"X-API-Token: &lt;你的令牌&gt;"</span> http://127.0.
       <p>给容器编排器/看门狗判定「<b>进程是否活着</b>」:零依赖检查,进程在即 200,不会因资产或权限问题失败——重启判定用它,避免误杀;<code class="inline">uptime_s</code> 识别反复崩溃重启。</p>
       <h4>响应 200</h4>
       <div class="code-block"><div class="code-head"><span>JSON</span><button class="copy-btn">复制</button></div>
-<pre>{ <span class="k">"status"</span>: <span class="s">"alive"</span>, <span class="k">"app_version"</span>: <span class="s">"2.3.0"</span>, <span class="k">"uptime_s"</span>: 86400 }</pre></div>
+<pre>{ <span class="k">"status"</span>: <span class="s">"alive"</span>, <span class="k">"app_version"</span>: <span class="s">"2.4.0"</span>, <span class="k">"uptime_s"</span>: 86400 }</pre></div>
     </div>
   </div>
 
@@ -503,7 +503,7 @@ curl -H <span class="s">"X-API-Token: &lt;你的令牌&gt;"</span> http://127.0.
       <p>给编排器(Docker healthcheck/反代上游健康检查)判定「<b>能否接流量</b>」:四类存储目录存在且可列即 200,任一失败 503(带 <code class="inline">checks</code> 逐项布尔与 <code class="inline">detail</code>)。Dockerfile 与 compose 的 healthcheck 即指向此端点。</p>
       <h4>响应 200 / 503</h4>
       <div class="code-block"><div class="code-head"><span>JSON</span><button class="copy-btn">复制</button></div>
-<pre>{ <span class="k">"status"</span>: <span class="s">"ready"</span>, <span class="k">"app_version"</span>: <span class="s">"2.3.0"</span>,
+<pre>{ <span class="k">"status"</span>: <span class="s">"ready"</span>, <span class="k">"app_version"</span>: <span class="s">"2.4.0"</span>,
   <span class="k">"checks"</span>: { <span class="k">"cases"</span>: true, <span class="k">"evalsets"</span>: true, <span class="k">"reports"</span>: true, <span class="k">"datasets"</span>: true } }
 <span class="c">// 503 时 status 为 "not_ready",失败项为 false 并带 "detail": "存储目录未就绪:cases"</span></pre></div>
     </div>

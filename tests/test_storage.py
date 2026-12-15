@@ -1,6 +1,7 @@
 """harness.storage:路径安全、case 沉淀/删除与评测集清单一致性、原子写。"""
 
 import json
+from pathlib import Path
 
 import pytest
 from harness import storage
@@ -89,3 +90,115 @@ def test_atomic_write_leaves_no_tmp(hermetic_storage):
     path = storage.save_case(case)
     assert not path.with_suffix(".json.tmp").exists()
     json.loads(path.read_text(encoding="utf-8"))  # 写出的是完整合法 JSON
+
+
+def test_list_endpoints_skip_corrupt_files(hermetic_storage, tmp_path, monkeypatch, capsys):
+    """单个损坏资产文件不得毒化列表读路径;坏文件被跳过并收集,落 warn 日志。"""
+    bad_case = hermetic_storage["cases"] / "坏" / "broken.json"
+    bad_case.parent.mkdir(parents=True, exist_ok=True)
+    bad_case.write_text("{half", encoding="utf-8")
+    (hermetic_storage["evalsets"] / "broken.json").write_text("{half", encoding="utf-8")
+    (hermetic_storage["reports"] / "report_broken.json").write_text("{half", encoding="utf-8")
+    (hermetic_storage["reports"] / "evolution_broken.json").write_text(
+        "{half", encoding="utf-8")
+    data_dir = tmp_path / "datasets"
+    data_dir.mkdir()
+    (data_dir / "good.json").write_text(json.dumps({
+        "description": "ok", "segments": [], "captured_at": "2026-01-01", "source": "test"}),
+        encoding="utf-8")
+    (data_dir / "bad.json").write_text("{half", encoding="utf-8")
+    monkeypatch.setattr(storage, "DATA_DIR", data_dir)
+
+    cases = storage.load_cases()
+    valid_files = [p for p in hermetic_storage["cases"].glob("*/*.json") if p != bad_case]
+    assert len(cases) == len(valid_files) == 17
+    assert all(c.case_id != "broken" for c in cases)
+    evalsets = storage.list_evalsets()
+    assert {e["evalset_id"] for e in evalsets} >= {"evalset_v1", "evalset_scenario_rain"}
+    assert all(e["evalset_id"] != "broken" for e in evalsets)
+    datasets = storage.list_datasets()
+    assert [d["name"] for d in datasets] == ["good"]
+    assert storage.list_reports() == []
+    assert storage.list_evolutions() == []
+
+    corrupt = {Path(p).name for p in storage.corrupt_files()}
+    assert corrupt >= {"broken.json", "report_broken.json", "evolution_broken.json", "bad.json"}
+    out = capsys.readouterr().out
+    assert "[warn]" in out and "broken.json" in out
+
+
+def test_save_report_same_second_does_not_overwrite(hermetic_storage):
+    """同评测集/同版本/同秒的两份报告各有唯一 ID,互不覆盖。"""
+    payload = {"timestamp": "2026-12-16T00:00:00", "version": "v2",
+               "evalset_id": "evalset_v1", "accuracy": 1.0,
+               "passed_count": 13, "total": 13, "results": []}
+    p1 = storage.save_report("v2", dict(payload, evalset_id="evalset_A"))
+    p2 = storage.save_report("v2", dict(payload, evalset_id="evalset_B"))
+    assert p1 != p2 and p1.exists() and p2.exists()
+    assert len(list(hermetic_storage["reports"].glob("report_*.json"))) == 2
+    assert json.loads(p1.read_text(encoding="utf-8"))["evalset_id"] == "evalset_A"
+    assert json.loads(p2.read_text(encoding="utf-8"))["evalset_id"] == "evalset_B"
+    assert {r["report_id"] for r in storage.list_reports()} == {p1.stem, p2.stem}
+
+
+def test_save_evolution_summary_same_second_does_not_overwrite(hermetic_storage):
+    payload = {"timestamp": "20261216_000000", "evolution_id": "evolution_20261216_000000",
+               "evalset_id": "evalset_v1", "rounds": []}
+    p1 = storage.save_evolution_summary(dict(payload, evalset_id="a"))
+    p2 = storage.save_evolution_summary(dict(payload, evalset_id="b"))
+    assert p1 != p2 and p1.exists() and p2.exists()
+    assert len(storage.list_evolutions()) == 2
+    doc1 = json.loads(p1.read_text(encoding="utf-8"))
+    doc2 = json.loads(p2.read_text(encoding="utf-8"))
+    assert doc1["evolution_id"] == p1.stem and doc2["evolution_id"] == p2.stem
+    assert {doc1["evalset_id"], doc2["evalset_id"]} == {"a", "b"}
+
+
+def test_concurrent_save_report_unique_and_safe(hermetic_storage):
+    import threading
+
+    errors, paths = [], []
+    payload = {"timestamp": "2026-12-16T00:00:00", "version": "v2",
+               "evalset_id": "evalset_v1", "accuracy": 1.0,
+               "passed_count": 1, "total": 1, "results": [], "blob": "x" * 50000}
+    barrier = threading.Barrier(4)
+
+    def worker(i):
+        barrier.wait()
+        try:
+            for j in range(2):
+                paths.append(storage.save_report("v2", dict(payload, seq=i * 10 + j)))
+        except Exception as exc:  # noqa: BLE001 — 收集并发写异常用于断言
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors, errors
+    assert len(paths) == 8 and len({p.stem for p in paths}) == 8
+    assert len(list(hermetic_storage["reports"].glob("report_*.json"))) == 8
+    assert not list(hermetic_storage["reports"].glob("*.tmp"))
+
+
+def test_delete_case_keeps_case_when_manifest_write_fails(hermetic_storage, monkeypatch):
+    """先更新清单再删文件:清单写失败时不得留下已删 case 的悬空引用。"""
+    case = ReplayCase(case_id="rc-9004", title="t", label="阈值错误", dataset_name="base")
+    path = storage.save_case(case)
+    storage.add_case_to_evalset("rc-9004", "evalset_v1")
+
+    real_write = storage._write_json
+    attempted = []
+
+    def failing_write(target, payload):
+        attempted.append(target)
+        raise OSError("simulated disk error")
+
+    monkeypatch.setattr(storage, "_write_json", failing_write)
+    with pytest.raises(OSError):
+        storage.delete_case("rc-9004")
+    monkeypatch.setattr(storage, "_write_json", real_write)
+    assert attempted, "应尝试写评测集清单"
+    assert path.exists(), "清单更新失败时 case 文件必须保留"
+    assert "rc-9004" in storage.load_evalset("evalset_v1")["case_ids"]

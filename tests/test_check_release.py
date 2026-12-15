@@ -88,6 +88,12 @@ def test_compose_tag_lag_names_docker_compose(tmp_path, monkeypatch):
     assert "docker-compose.yml" in messages[0]
 
 
+def test_docs_openapi_matches_live_schema():
+    """仓库 docs/openapi.json 必须与 app 当前生成 schema 逐键一致(改端点/模型后须重导)。"""
+    ok, messages = check_release.check_openapi_drift()
+    assert ok is True, messages
+
+
 def test_openapi_drift_names_docs_schema(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     (root / "docs").mkdir(parents=True)

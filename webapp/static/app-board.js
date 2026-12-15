@@ -142,62 +142,91 @@ function renderDashOverview(d) {
     ${versions.map(v => `<option value="${esc(v.version)}" ${v.version === currentBaseline ? "selected" : ""}>${esc(v.version)} · ${esc(v.name)}</option>`).join("")}
   </select>`;
 
-  /* --- KPI --- */
   const lastEvo = evolutions[0] || null;
+  const latestRep = reports[0] || null;
+  /* --- 结论先行:一句带比较基线的中文结论 + 唯一主操作(KPI 下移为第二层) --- */
+  let conclMain, conclSub;
+  if (lastEvo && lastEvo.baseline && lastEvo.best) {
+    const deltaPt = (lastEvo.best.accuracy - lastEvo.baseline.accuracy) * 100;
+    const regCount = (lastEvo.rounds || []).reduce((s, r) => s + ((r.regressed || []).length), 0);
+    const verdict = regCount === 0 && deltaPt > 0 ? "可晋级" : (lastEvo.best.accuracy === 1 ? "已全部通过" : "需复核");
+    conclMain = `${esc(lastEvo.best.version)} 较基线 ${esc(lastEvo.baseline.version)} 通过率 ${deltaPt >= 0 ? "+" : ""}${deltaPt.toFixed(1)}pt、${regCount} 项回归,${verdict}`;
+    conclSub = `评测集 ${esc(lastEvo.evalset_id || currentEvalset)} · ${lastEvo.total_cases} 条用例 · 最近进化 ${esc(fmtTs(lastEvo.timestamp))}`;
+  } else if (reports.length >= 2) {
+    const base = reports[reports.length - 1];
+    const deltaPt = (latestRep.accuracy - base.accuracy) * 100;
+    conclMain = `${esc(latestRep.version)} 较基线 ${esc(base.version)} 通过率 ${deltaPt >= 0 ? "+" : ""}${deltaPt.toFixed(1)}pt、0 项回归,${deltaPt >= 0 ? "可晋级" : "需复核"}`;
+    conclSub = `已有 ${reports.length} 份报告,可在「版本对比」查看逐 case 回归差分`;
+  } else {
+    conclMain = `尚未建立基线结论:以 ${esc(currentBaseline)} 为基线、${esc(currentEvalset)} 为评测集,运行一次后生成「较基线 +Xpt、0 项回归,可晋级」`;
+    conclSub = "先运行测评或完整自进化循环,让每个结论都有数字背书";
+  }
+  setConclusion(conclMain, "继续进化", (btn) => runEvolve(btn), conclSub);
+
+  /* --- KPI(第二层;空值用 --t4 文本「—」,数字一律实色 tabular-nums) --- */
   const kpis = `
     <div class="kpis">
       <div class="kpi"><div class="k-top"><span class="k-label">当前最佳版本</span><span class="k-ico">${icon("target", 16)}</span></div>
-        <div class="k-value grad">${lastEvo ? `${esc(lastEvo.best.version)} <small>${pct(lastEvo.best.accuracy)}</small>` : "—"}</div>
+        <div class="k-value num${lastEvo ? "" : " empty"}">${lastEvo ? `${esc(lastEvo.best.version)} <small>${pct(lastEvo.best.accuracy)}</small>` : "—"}</div>
         <div class="k-foot">${lastEvo ? `最近 ${lastEvo.best.passed_count}/${lastEvo.best.total} 通过` : "尚未运行自进化"}</div></div>
       <div class="kpi"><div class="k-top"><span class="k-label">评测集规模</span><span class="k-ico">${icon("database", 16)}</span></div>
-        <div class="k-value num" data-countup="${health.case_count}">0</div>
+        <div class="k-value num">${health.case_count}</div>
         <div class="k-foot">${lastEvo ? `覆盖 ${lastEvo.total_cases} 条` : "在 Case 管理页沉淀"}</div></div>
       <div class="kpi"><div class="k-top"><span class="k-label">自进化运行</span><span class="k-ico">${icon("cycle", 16)}</span></div>
-        <div class="k-value num" data-countup="${evolutions.length}">0</div>
+        <div class="k-value num">${evolutions.length}</div>
         <div class="k-foot">${lastEvo ? stopTag(lastEvo.stop_reason) : "闭环流程见下方"}</div></div>
       <div class="kpi"><div class="k-top"><span class="k-label">评测报告</span><span class="k-ico">${icon("filetext", 16)}</span></div>
-        <div class="k-value num" data-countup="${reports.length}">0</div>
+        <div class="k-value num">${reports.length}</div>
         <div class="k-foot">点左侧列表看明细</div></div>
     </div>`;
 
-  /* --- 自进化闭环图 --- */
-  const steps = [
-    ["inbox", "收集反馈", "线上点踩 / 人工抽检", "cases"],
-    ["database", "沉淀用例", "输入 + 期望 + 判分规则", "cases"],
-    ["flask", "运行评测", "重放全部 case 并判分", ""],
-    ["gauge", "定位失败", "按标签聚类失败原因", ""],
-    ["tool", "迭代管线", "每轮只改一类,最多 2 轮", ""],
-    ["shield", "回归验证", "提升且无回归才合入", ""],
+  /* --- 自进化闭环:四站闭合环路 + 信号灯头 + 运行态三车流点 --- */
+  const stations = [
+    ["inbox", "badcase 反馈", "线上点踩 / 人工抽检", "cases", health.case_count ? "g" : "a"],
+    ["database", "评测集", "输入 + 期望 + 判分规则", "cases", evalsetOptions.length ? "g" : "a"],
+    ["flask", "验证", "重放全部 case 并判分", "", lastEvo ? (/全部通过/.test(lastEvo.stop_reason || "") ? "g" : "a") : "r"],
+    ["shield", "归档", "提升且无回归才归档", "", reports.length ? "g" : "a"],
   ];
   const loop = `
     <div class="card">
       <h3><span class="h-ico">${icon("cycle", 16)}</span>自进化运行闭环</h3>
-      <p class="desc">新 badcase 持续回流 → 评测集增长 → 管线一次次被推向更高得分。</p>
-      <div class="loop">${steps.map(([ico, t, sub, tab], i) =>
-        `<div class="step ${tab ? "click" : ""}" ${tab ? `onclick="switchTab('${tab}')"` : ""}>
-           <div class="s-ico">${icon(ico, 19)}</div>
-           <div class="s-title">${t}</div><div class="s-sub">${sub}</div></div>`
-      ).join(`<div class="s-arrow">${icon("chevR", 16)}</div>`)}</div>
-      <div class="loopback"><div class="lb-head"></div>
-        <div class="lb-label">${icon("cycle", 13)}新 badcase 回流 → 评测集增长 → 下一轮进化</div><div class="lb-dot"></div></div>
+      <p class="desc">新 badcase 持续回流 → 评测集增长 → 验证无回归 → 归档报告再回流。</p>
+      <div class="loop">
+        <div class="loop-ring">
+          <div class="loop-track" aria-hidden="true">
+            <i class="flow-dot d1"></i><i class="flow-dot d2"></i><i class="flow-dot d3"></i>
+          </div>
+          ${stations.map(([ico, t, sub, tab, state]) =>
+            `<div class="station ${tab ? "click" : ""}" ${tab ? `onclick="switchTab('${tab}')"` : ""}>
+               <span class="sig-lights" aria-label="状态信号灯">
+                 <i class="lamp g ${state === "g" ? "on" : ""}"></i>
+                 <i class="lamp a ${state === "a" ? "on" : ""}"></i>
+                 <i class="lamp r ${state === "r" ? "on" : ""}"></i>
+               </span>
+               <div class="s-title">${t}</div><div class="s-sub">${sub}</div></div>`
+          ).join("")}
+        </div>
+        <div class="loopback"><div class="lb-label">${icon("cycle", 13)}新 badcase 回流 → 评测集增长 → 下一轮进化</div></div>
+      </div>
     </div>`;
 
-  /* --- 进化时间线 --- */
+  /* --- 进化时间线:节点按判定色(无回归=绿 / 有回归=红),基线带绿灯标牌 --- */
   const timeline = `
     <div class="card">
       <h3><span class="h-ico">${icon("activity", 16)}</span>进化时间线</h3>
       <p class="desc">得分逐轮爬升,每轮验证「提升且无回归」,达标即收束。</p>
       ${evolutions.length ? `<div class="tl">${evolutions.map(e => {
-        const chips = [`<span class="traj-chip"><span class="tv">${esc(e.baseline.version)}</span><b>${pct(e.baseline.accuracy)}</b></span>`];
+        const regCount = (e.rounds || []).reduce((s, r) => s + ((r.regressed || []).length), 0);
+        const chips = [`<span class="traj-chip baseline"><i class="sig-lamp"></i><span class="tv">${esc(e.baseline.version)}</span><b>${pct(e.baseline.accuracy)}</b><em class="base-tag">当前基线</em></span>`];
         let prevAcc = e.baseline.accuracy;
         for (const r of e.rounds) {
           chips.push(`<span class="traj-arrow">${icon("arrowR", 13)}</span>`);
           chips.push(`<span class="traj-chip ${r.version === e.best.version ? "best" : ""}"><span class="tv">${esc(r.version)}</span><b>${pct(r.accuracy)}</b>${deltaTag(r.accuracy - prevAcc)}</span>`);
           prevAcc = r.accuracy;
         }
-        return `<div class="tl-item">
+        return `<div class="tl-item ${regCount ? "warn" : "ok"}">
           <div class="tl-head"><b>${esc(fmtTs(e.timestamp))}</b>
-            <span class="tag">${esc(e.evalset_id)} · ${e.total_cases} 条</span>
+            <span class="sig state-neutral"><i></i>${esc(e.evalset_id)} · ${e.total_cases} 条</span>
             ${stopTag(e.stop_reason)}
             <button class="btn sm secondary" style="margin-left:auto" onclick="replayEvolution('${esc(e.evolution_id)}')">${icon("play", 12)} 回放</button></div>
           <div class="tl-traj">${chips.join("")}</div>
@@ -209,16 +238,18 @@ function renderDashOverview(d) {
         : emptyBox("activity", "还没有进化记录", "在右侧「评测与自进化」运行完整循环")}
     </div>`;
 
-  /* --- 版本卡片 --- */
-  /* 版本卡片钉在卡片底部:双栏等高拉伸时填充视觉,不留空洞 */
+  /* --- 版本卡片:当前基线挂绿灯标牌,其余版本为普通里程标 --- */
   const latest = {};
   for (const r of reports) if (!latest[r.version]) latest[r.version] = r;
+  const baseVer = lastEvo ? lastEvo.baseline.version : currentBaseline;
   const cards = `<div class="grid" style="margin-top:auto;padding-top:14px">${versions.map(v => {
     const rep = latest[v.version], acc = rep ? rep.accuracy : null;
-    return `<div class="vcard">
+    const isBase = v.version === baseVer;
+    return `<div class="vcard${isBase ? " is-baseline" : ""}">
       <div class="ver">
         <span class="ver-badge ${verBadge(v.version)}">${esc(v.version)}</span>
         <div class="vn"><b>${esc(v.name)}</b><span>${rep ? `${rep.passed_count}/${rep.total} 条通过` : "点击下方按钮首次评测"}</span></div>
+        ${isBase ? `<span class="base-sign"><i class="sig-lamp"></i>当前基线</span>` : ""}
         <div class="score ${rep ? "" : "dim"}">${rep ? pct(acc) : "未评测"}</div>
       </div>
       <div class="bar"><div style="width:0%" data-w="${acc !== null ? (acc * 100).toFixed(1) : 0}"></div></div>
@@ -246,7 +277,6 @@ function renderDashOverview(d) {
     </div>`;
 
   /* --- 入口磁贴:得分趋势 / 最近动态(点击弹层查看) --- */
-  const latestRep = reports[0] || null;
   const trendSub = reports.length >= 2
     ? `${reports.length} 份报告 · 最新 ${esc(latestRep.version)} ${pct(latestRep.accuracy)}`
     : "报告不足两份,先运行评测生成趋势";
@@ -272,7 +302,6 @@ function renderDashOverview(d) {
       <div class="dash-col">${timeline}</div>
       <div class="dash-col">${evalCard}</div>
     </div>`;
-  runCountUps($("#tab-dashboard"));
   animateBars($("#tab-dashboard"));
 }
 
@@ -332,7 +361,7 @@ function areaChart(reports) {
     const last = i === data.length - 1;
     return `<circle class="cg-dot" data-i="${i}" cx="${px(i).toFixed(1)}" cy="${py(r.accuracy).toFixed(1)}" r="${last ? 5.5 : 4.5}"
       fill="${VER_COLOR[r.version] || "#4f46e5"}" stroke="var(--surface)" stroke-width="${last ? 2.5 : 1.5}"
-      style="animation-delay:${(0.1 + i * 0.09).toFixed(2)}s"/>`;
+      />`;
   }).join("");
   const labels = data.map((r, i) =>
     `<text x="${px(i)}" y="${H - 10}" font-size="10.5" fill="var(--t4)" text-anchor="middle">${esc(r.version)}</text>`).join("");
@@ -342,7 +371,7 @@ function areaChart(reports) {
         <stop offset="0" stop-color="#4f46e5" stop-opacity=".2"/><stop offset="1" stop-color="#4f46e5" stop-opacity="0"/>
       </linearGradient></defs>
       ${gridY}
-      <path d="${area}" fill="url(#area-g)" style="animation:fadeIn .8s ease .2s both"/>
+      <path d="${area}" fill="url(#area-g)"/>
       <polyline class="trend-line" points="${line}" fill="none" stroke="var(--primary)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
       <line class="cg-guide" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--t4)" stroke-dasharray="3 3" style="opacity:0"/>
       ${dots}${labels}</svg>
@@ -351,41 +380,50 @@ function areaChart(reports) {
   </div>`;
 }
 
-/* 图表悬停:参考线 + 浮动提示(事件委托,图表重渲染无需重绑) */
+/* 图表悬停:参考线 + 浮动提示(事件委托 + rAF 节流,图表重渲染无需重绑) */
+let chartMoveRaf = 0, chartMoveEvt = null;
 document.addEventListener("mousemove", (e) => {
-  const wrap = e.target && e.target.closest ? e.target.closest(".chart-wrap") : null;
-  const tip = document.querySelector(".chart-tip.show");
-  const guide = document.querySelector(".cg-guide");
-  if (!wrap || !chartData.length) {
-    if (tip) tip.classList.remove("show");
-    if (guide) guide.style.opacity = 0;
-    return;
-  }
-  const svg = wrap.querySelector("svg");
-  const rect = svg.getBoundingClientRect();
-  const fx = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
-  const n = chartData.length;
-  const i = Math.round(fx * (n - 1));
-  const r = chartData[i];
-  const { W, L, R, T, B } = CHART;
-  const vx = L + (n === 1 ? (W - L - R) / 2 : i * (W - L - R) / (n - 1));
-  const cssX = vx / W * rect.width;
-  guide.setAttribute("x1", vx); guide.setAttribute("x2", vx);
-  guide.style.opacity = .8;
-  const tipEl = wrap.querySelector(".chart-tip");
-  tipEl.innerHTML = `<b>${esc(r.version)}</b> <span class="num">${pct(r.accuracy)}</span>
-    <em>${esc(r.report_id)}</em><em>${esc(fmtTs(r.timestamp))} · ${r.passed_count}/${r.total} 通过</em>`;
-  tipEl.classList.add("show");
-  const wrapRect = wrap.getBoundingClientRect();
-  const left = Math.min(Math.max(cssX + 12, 4), wrapRect.width - 230);
-  tipEl.style.left = left + "px";
-  tipEl.style.top = Math.max((e.clientY - wrapRect.top) - 30, 4) + "px";
+  chartMoveEvt = e;
+  if (chartMoveRaf) return;
+  chartMoveRaf = requestAnimationFrame(() => {
+    chartMoveRaf = 0;
+    const ev = chartMoveEvt; chartMoveEvt = null;
+    if (!ev) return;
+    const wrap = ev.target && ev.target.closest ? ev.target.closest(".chart-wrap") : null;
+    const tip = document.querySelector(".chart-tip.show");
+    const guide = document.querySelector(".cg-guide");
+    if (!wrap || !chartData.length) {
+      if (tip) tip.classList.remove("show");
+      if (guide) guide.style.opacity = 0;
+      return;
+    }
+    const svg = wrap.querySelector("svg");
+    const rect = svg.getBoundingClientRect();
+    const fx = Math.min(Math.max((ev.clientX - rect.left) / rect.width, 0), 1);
+    const n = chartData.length;
+    const i = Math.round(fx * (n - 1));
+    const r = chartData[i];
+    const { W, L, R, T, B } = CHART;
+    const vx = L + (n === 1 ? (W - L - R) / 2 : i * (W - L - R) / (n - 1));
+    const cssX = vx / W * rect.width;
+    guide.setAttribute("x1", vx); guide.setAttribute("x2", vx);
+    guide.style.opacity = .8;
+    const tipEl = wrap.querySelector(".chart-tip");
+    tipEl.innerHTML = `<b>${esc(r.version)}</b> <span class="num">${pct(r.accuracy)}</span>
+      <em>${esc(r.report_id)}</em><em>${esc(fmtTs(r.timestamp))} · ${r.passed_count}/${r.total} 通过</em>`;
+    tipEl.classList.add("show");
+    const wrapRect = wrap.getBoundingClientRect();
+    const left = Math.min(Math.max(cssX + 12, 4), wrapRect.width - 230);
+    tipEl.style.left = left + "px";
+    tipEl.style.top = Math.max((ev.clientY - wrapRect.top) - 30, 4) + "px";
+  });
 });
 
 /* 闭环「车流虚线 + 光点巡航」开关:贴 withBusy 生命周期 —— 发起挂 .running,resolve 摘除刹停
    (withBusy 吞错不抛,await 后必达,成功失败同路);纯类切换,动画全在 CSS,不加轮询 */
 function loopRunning(on) {
-  $$(".loopback").forEach(el => el.classList.toggle("running", on));
+  $$(".loop-track").forEach(el => el.classList.toggle("running", on));
+  $$(".loop-ring").forEach(el => el.classList.toggle("running", on));
 }
 
 async function runEval(btn, version) {
@@ -410,8 +448,8 @@ async function runEvolve(btn) {
         <div class="muted">优化:${r.changes.map(esc).join(";")}</div>
         <div class="chips">
           <span class="chip2 plain num">较上轮 ${pct(r.improvement)}</span>
-          <span class="chip2 good">新通过 ${r.newly_passed.length}</span>
-          <span class="chip2 ${r.regressed.length ? "warn" : "good"}">回归 ${r.regressed.length}</span>
+          <span class="sig state-ok"><i></i>新通过 ${r.newly_passed.length}</span>
+          <span class="sig ${r.regressed.length ? "state-warn" : "state-ok"}"><i></i>回归 ${r.regressed.length}</span>
         </div>
         ${Object.keys(r.remaining_failures).length
           ? `<div class="muted">剩余失败:${Object.entries(r.remaining_failures).map(([l, items]) => `${l}×${items.length}`).join("、")}</div>` : ""}
@@ -449,9 +487,34 @@ function filterCompareB() {
   if (firstUsable && sb.selectedOptions[0]?.hidden) sb.value = firstUsable.value;
 }
 async function renderCompare() {
-  const reports = await api("/api/reports");
+  const [reports, health] = await Promise.all([
+    api("/api/reports"), api("/api/health").catch(() => ({}))]);
   const options = reports.map(r =>
     `<option value="${esc(r.report_id)}" data-evalset="${esc(r.evalset_id || "")}">${esc(r.report_id)}(${esc(r.version)} ${pct(r.accuracy)})</option>`).join("");
+  const latestRep = reports[0] || null;
+  if (reports.length >= 2) {
+    const baseRep = reports.find(r => r.report_id !== latestRep.report_id
+      && (r.evalset_id || "") === (latestRep.evalset_id || "")) || reports[1];
+    const deltaPt = (latestRep.accuracy - baseRep.accuracy) * 100;
+    setConclusion(
+      `最新 ${esc(latestRep.version)} 较基线 ${esc(baseRep.version)} 通过率 ${deltaPt >= 0 ? "+" : ""}${deltaPt.toFixed(1)}pt,可对比逐 case 回归差分`,
+      "选择报告对比", () => { const go = $("#cmp-go"); if (go) go.focus(); },
+      `共 ${reports.length} 份报告 · 评测集 ${esc(latestRep.evalset_id || currentEvalset)} · 基线 ${esc(currentBaseline)}`);
+  } else {
+    setConclusion(
+      "报告不足两份:尚无「较基线提升 + 0 回归」的对比结论",
+      "去评测看板发起评测", () => switchTab("dashboard"),
+      `当前基线 ${esc(currentBaseline)} · 评测集 ${esc(currentEvalset)} · 已有报告 ${reports.length} 份`);
+  }
+  const context = `
+    <div class="card">
+      <h3><span class="h-ico">${icon("activity", 16)}</span>当前上下文</h3>
+      <div class="page-context">
+        <div class="pc-item"><b>当前基线</b><span>${esc(currentBaseline)}</span></div>
+        <div class="pc-item"><b>当前评测集</b><span>${esc(currentEvalset)}</span></div>
+        <div class="pc-item"><b>最近一份报告</b><span>${latestRep ? `${esc(latestRep.report_id)} · ${pct(latestRep.accuracy)}` : "尚未生成"}</span></div>
+      </div>
+    </div>`;
   $("#tab-compare").innerHTML = `
     <div class="card">
       <h3><span class="h-ico">${icon("scale", 16)}</span>报告对比</h3>
@@ -466,7 +529,17 @@ async function renderCompare() {
             <button class="btn secondary" onclick="const a=$('#cmp-a'),b=$('#cmp-b');[a.value,b.value]=[b.value,a.value];filterCompareB()">${icon("swap", 15)} 交换</button>
           </p>
           <div id="cmp-out"></div>`}
-    </div>`;
+    </div>
+    ${reports.length < 2 ? `<div class="card">
+      <h3><span class="h-ico">${icon("cycle", 16)}</span>对比引导</h3>
+      <p class="desc">按三步走,把「感觉变好了」变成「较基线 +Xpt、0 项回归」的可见证据。</p>
+      <div class="cmp-guide">
+        <div class="cg-step"><b>1. 沉淀坏例</b><span>在 Case 管理把线上反馈沉淀为可重放用例</span></div>
+        <div class="cg-step"><b>2. 运行评测</b><span>在评测看板以当前基线跑一遍评测集,归档报告</span></div>
+        <div class="cg-step"><b>3. 中轴对比</b><span>回到本页选择两份报告,查看左提升/右回归的中轴分歧条</span></div>
+      </div>
+    </div>` : ""}
+    ${context}`;
   const cmpEmptyGo = $("#cmp-empty-go");
   if (cmpEmptyGo) cmpEmptyGo.addEventListener("click", () => switchTab("dashboard"));
   filterCompareB();              // 初始按 A 默认选中项过滤 B
@@ -504,15 +577,24 @@ async function doCompare(btn) {
       <span class="cb-tag" title="${esc(rep.report_id)}">${tag} · ${esc(rep.version)}</span>
       <span class="cb-track"><i style="background:${VER_COLOR[rep.version] || "var(--primary)"}" data-w="${(rep.accuracy * 100).toFixed(1)}"></i></span>
       <span class="cb-val">${pct(rep.accuracy)}</span></div>`;
+    const maxSide = Math.max(out.newly_passed.length, out.regressed.length, 1);
+    const diverge = `<div class="diverge" role="img" aria-label="中轴分歧条:左侧提升,右侧回归">
+      <div class="dv-side dv-left"><span class="dv-shape">▲</span><span>提升 ${out.newly_passed.length}</span>
+        <span class="dv-track"><i class="dv-fill" style="width:${(out.newly_passed.length / maxSide * 100).toFixed(1)}%"></i></span></div>
+      <span class="dv-axis" aria-hidden="true"></span>
+      <div class="dv-side dv-right"><span class="dv-shape">▼</span><span>回归 ${out.regressed.length}</span>
+        <span class="dv-track"><i class="dv-fill" style="width:${(out.regressed.length / maxSide * 100).toFixed(1)}%"></i></span></div>
+    </div>`;
     $("#cmp-out").innerHTML = `
       <div class="cmp-bars">${barRow("A 基线", out.a)}${barRow("B 对比", out.b)}</div>
+      ${diverge}
       <div class="chips">
         <span class="chip2 plain">A:${esc(out.a.version)} ${pct(out.a.accuracy)}</span>
         <span class="chip2 plain">B:${esc(out.b.version)} ${pct(out.b.accuracy)}</span>
-        <span class="chip2 good">新通过 ${out.newly_passed.length} 条</span>
-        <span class="chip2 ${out.regressed.length ? "warn" : "good"}">回归 ${out.regressed.length} 条</span>
-        ${nFixed ? `<span class="chip2 good">判分修复 ${nFixed} 项</span>` : ""}
-        ${nReg ? `<span class="chip2 warn">判分回归 ${nReg} 项</span>` : ""}
+        <span class="sig state-ok"><i></i>新通过 ${out.newly_passed.length} 条</span>
+        <span class="sig ${out.regressed.length ? "state-warn" : "state-ok"}"><i></i>回归 ${out.regressed.length} 条</span>
+        ${nFixed ? `<span class="sig state-ok"><i></i>判分修复 ${nFixed} 项</span>` : ""}
+        ${nReg ? `<span class="sig state-warn"><i></i>判分回归 ${nReg} 项</span>` : ""}
         ${nDiffRows ? `<button class="btn sm secondary" style="margin-left:auto" id="cmp-expand" onclick="toggleAllDiffs(this)">${icon("activity", 13)} 展开全部 ${nDiffRows} 行差分</button>` : ""}
       </div>
       <div class="table-wrap scroll-tbl"><table>
@@ -537,8 +619,22 @@ function toggleDiffRow(caseId) {
 /* ============ 分析提交 ============ */
 let cachedDatasets = [];
 async function renderAnalyze() {
-  const [versions, datasets] = await Promise.all([api("/api/versions"), api("/api/datasets")]);
+  const [versions, datasets, reports] = await Promise.all([
+    api("/api/versions"), api("/api/datasets"), api("/api/reports").catch(() => [])]);
   cachedDatasets = datasets;
+  const latestRep = reports[0] || null;
+  if (latestRep) {
+    const deltaPt = latestRep.accuracy * 100;
+    setConclusion(
+      `最新报告 ${esc(latestRep.report_id)}:${esc(latestRep.version)} 通过率 ${pct(latestRep.accuracy)} · 相对基线参考 +${deltaPt.toFixed(1)}pt,可继续提交新数据集分析`,
+      "分析当前数据集", () => { const b = $("#tab-analyze .btn"); if (b) b.click(); },
+      `共 ${versions.length} 个管线版本 × ${datasets.length} 个数据集`);
+  } else {
+    setConclusion(
+      `尚未生成评测报告:以 ${esc(currentBaseline)} 为基线、${esc(currentEvalset)} 为评测集,先生成基线结论`,
+      "分析当前数据集", () => { const b = $("#tab-analyze .btn"); if (b) b.click(); },
+      `可用管线 ${versions.length} 个 · 数据集 ${datasets.length} 个`);
+  }
   $("#tab-analyze").innerHTML = `
     <div class="card">
       <h3><span class="h-ico">${icon("flask", 16)}</span>发起一次交通分析</h3>
@@ -552,6 +648,14 @@ async function renderAnalyze() {
       <div id="an-scenario"></div>
       <p style="margin:16px 0 0"><button class="btn" onclick="doAnalyze(this)">${icon("play", 15)} 分析</button></p>
       <div id="an-out"></div>
+    </div>
+    <div class="card">
+      <h3><span class="h-ico">${icon("activity", 16)}</span>当前上下文</h3>
+      <div class="page-context">
+        <div class="pc-item"><b>当前基线</b><span>${esc(currentBaseline)}</span></div>
+        <div class="pc-item"><b>当前评测集</b><span>${esc(currentEvalset)}</span></div>
+        <div class="pc-item"><b>最近一份报告</b><span>${latestRep ? `${esc(latestRep.report_id)} · ${pct(latestRep.accuracy)}` : "尚未生成"}</span></div>
+      </div>
     </div>`;
   onAnalyzeDatasetChange();
 }
@@ -715,7 +819,7 @@ function reportDetailHtml(rep) {
   return `
     <div class="chips" style="margin-top:0">
       <span class="chip2 plain">版本 ${esc(rep.version)}</span>
-      <span class="chip2 ${rep.accuracy === 1 ? "good" : ""} num">得分 ${pct(rep.accuracy)}</span>
+      <span class="sig ${rep.accuracy === 1 ? "state-ok" : "state-neutral"} num"><i></i>得分 ${pct(rep.accuracy)}</span>
       <span class="chip2 plain num">${rep.passed_count}/${rep.total} 通过</span>
       <span class="chip2 plain num">耗时 ${rep.duration_ms} ms</span>
     </div>

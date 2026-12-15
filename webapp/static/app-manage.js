@@ -11,9 +11,18 @@ let selectedCaseId = null;
 let caseSearch = "";
 
 async function renderCases() {
+  const box = $("#tab-cases");
+  if (box) {
+    box.innerHTML = `<div class="skeleton" style="height:96px"></div><div class="skeleton" style="height:190px"></div>`;
+  }
   const [cases, datasets] = await Promise.all([api("/api/cases"), api("/api/datasets")]);
   window.__casesCache = cases;
   window.__caseDatasets = datasets;
+  const latest = cases[0] || null;
+  setConclusion(
+    `Case 库共 ${cases.length} 条可重放用例${latest ? `,最新 ${esc(latest.case_id)}(期望 ${esc((latest.checks || []).find(k => k.type === "classify")?.expected || "—")})` : ""} · 持续沉淀回归资产`,
+    "沉淀用例", () => caseWsNew(),
+    `当前评测集 ${esc(currentEvalset)} · 基线 ${esc(currentBaseline)} · 最近动态 ${latest ? esc(fmtTs(latest.created_at || "")) : "—"}`);
   renderCaseTaskPanel(cases);
   renderCaseWorkspace(cases);
 }
@@ -45,7 +54,7 @@ function renderCaseItems(cases) {
       || c.label.toLowerCase().includes(kw) || (c.dataset_name || "").toLowerCase().includes(kw)));
   box.innerHTML = shown.length ? shown.map(c => {
     const lv = (c.checks || []).find(k => k.type === "classify");
-    return `<div class="tp-item ${selectedCaseId === c.case_id ? "sel" : ""}" style="view-transition-name: case-${esc(c.case_id)}" onclick="selectCase('${esc(c.case_id)}')">
+    return `<div class="tp-item is-archived ${selectedCaseId === c.case_id ? "sel" : ""}" onclick="selectCase('${esc(c.case_id)}')">
       <div class="ti-top"><span class="ti-id">${esc(c.case_id)}</span>
         <span class="ti-title" title="${esc(c.title)}">${esc(c.title)}</span></div>
       <div class="ti-meta">${lv && lv.expected ? lvPill(lv.expected) : ""}<span>${esc(c.label)}</span>
@@ -69,10 +78,7 @@ function caseWsNew() {
 }
 function setFilter(label) {
   caseFilter = label;
-  /* 标签筛选:VT 包 renderCaseTaskPanel 级重建(chips+搜索框与行一起进快照),保留项滑到新位、
-     移除项淡出 —— 行配对靠 renderCaseItems 的 view-transition-name: case-<id>。
-     搜索键入(setCaseSearch)按上方 :38 刻意设计仍直绘不包 VT(焦点与组合态不丢) */
-  withViewTransition(() => renderCaseTaskPanel(window.__casesCache || []));
+  renderCaseTaskPanel(window.__casesCache || []);   // 筛选即时更新(0ms),不做行位 VT 动画
 }
 function refreshCasesIfVisible() {
   if (!views.app.classList.contains("hidden") && $("#tab-cases").classList.contains("active")) renderCases();
@@ -92,7 +98,7 @@ function renderCaseForm() {
   const labels = [...new Set((window.__casesCache || []).map(c => c.label))];
   $("#tab-cases").innerHTML = `
     <div id="case-batch"></div>
-    <div class="card">
+    <div class="card is-draft">
       <h3><span class="h-ico">${icon("plus", 16)}</span>沉淀新的 replaycase</h3>
       <p class="desc">闭环第 1-2 步:把线上反馈转化为可重放的评测用例 —— 输入 + 期望结论 + 判分规则,保存后自动加入当前评测集。</p>
       <div class="row3">
@@ -129,7 +135,7 @@ function renderCaseDetail(c) {
   }).join("");
   $("#tab-cases").innerHTML = `
     <div id="case-batch"></div>
-    <div class="card">
+    <div class="card is-archived">
       <h3><span class="h-ico">${icon("database", 16)}</span>${esc(c.title)}
         <span class="chip2 plain num" style="margin-left:4px">${esc(c.case_id)}</span></h3>
       <p class="desc">标签 ${esc(c.label)} · 来源:${esc(c.source)} · 沉淀于 ${esc(c.created_at || "—")}</p>
@@ -173,7 +179,7 @@ function renderBatchBar() {
       <span class="spacer"></span>
       <button class="linklike" onclick="caseSel.clear();renderCases()">取消选择</button>
     </div>` : "";
-  if (want && !had) box.firstElementChild.classList.add("pop-rise");   // 仅首次出现浮起,勾选更新不重播
+  /* 批量操作条即时出现,不做入场动画 */
 }
 async function batchDelete() {
   const ids = [...caseSel];
@@ -253,7 +259,17 @@ async function createCase(btn) {
       notes: $("#c-notes").value,
     };
     const out = await api("/api/cases", body);
-    toast(`已沉淀 ${out.case.case_id}${out.added_to_evalset ? " 并加入评测集" : ""}`);
+    const cid = out.case.case_id;
+    toast(`已沉淀 ${cid}${out.added_to_evalset ? " 并加入评测集" : ""}`, false, {
+      actionLabel: "撤销", duration: 8000,
+      onAction: async () => {
+        try {
+          await api("/api/cases/" + encodeURIComponent(cid), null, "DELETE");
+          toast(`已撤销 ${cid}`);
+          await renderCases(); loadHealth();
+        } catch (e) { toast(e.message, true); }
+      },
+    });
     await renderCases(); loadHealth();
   });
 }
@@ -281,15 +297,15 @@ const settingItems = snap => [...(snap.hot_reloaded || []), ...(snap.requires_re
 
 function statusBadge(e) {
   if (e.source === "env" || e.source === "file")
-    return `<span class="tag ok">${icon("check", 12)}已配置 · ${SOURCE_LABEL[e.source]}</span>`;
+    return `<span class="sig state-ok"><i></i>已配置 · ${SOURCE_LABEL[e.source]}</span>`;
   if (e.set)
-    return `<span class="tag">${icon("layers", 12)}未显式配置 · 取内置默认值</span>`;
-  return `<span class="tag warn">${icon("alert", 12)}未配置 · 该项能力自动降级</span>`;
+    return `<span class="sig state-neutral"><i></i>未显式配置 · 取内置默认值</span>`;
+  return `<span class="sig state-warn"><i></i>未配置 · 该项能力自动降级</span>`;
 }
 function applyBadge(e) {
   return e.restart_required
-    ? `<span class="st-warn">${icon("clock", 11)}保存后需重启</span>`
-    : `<span class="tag ok">${icon("cycle", 12)}保存即热生效</span>`;
+    ? `<span class="sig state-warn"><i></i>保存后需重启</span>`
+    : `<span class="sig state-ok"><i></i>保存即热生效</span>`;
 }
 function settingItemHtml(e) {
   const ph = e.secret ? "填入新值后保存(当前值只回掩码,不回填)" : "留空并保存即清除该项";
@@ -323,7 +339,7 @@ function settingsSummaryHtml(snap) {
   const pending = snap.restart_pending_keys || [];
   const onDefault = items.filter(e => e.source === "default");
   const chips = [
-    `<span class="chip2 ${explicit.length ? "good" : "plain"}">${icon("check", 12)} 已显式配置 ${explicit.length} / ${items.length} 项</span>`,
+    `<span class="sig ${explicit.length ? "state-ok" : "state-neutral"}"><i></i> 已显式配置 ${explicit.length} / ${items.length} 项</span>`,
     `<span class="chip2 plain">${icon("cycle", 12)} 热生效 ${(snap.hot_reloaded || []).length} 项</span>`,
     `<span class="chip2 plain">${icon("clock", 12)} 需重启 ${(snap.requires_restart || []).length} 项</span>`,
     `<span class="chip2 plain num" title="${esc(snap.env_file || "")}">${icon("database", 12)} ${
@@ -378,10 +394,18 @@ async function renderSettings() {
     snap = await api("/api/settings");
   } catch (e) {
     settingsSnap = null;
+    setConclusion(`配置读取受限:${esc(e.message)}`, null, null,
+      `当前基线 ${esc(currentBaseline)} · 评测集 ${esc(currentEvalset)}`);
     box.innerHTML = settingsDeniedCard(e);
     return;
   }
   settingsSnap = snap;
+  const _items = settingItems(snap);
+  const _explicit = _items.filter(e => e.source !== "default");
+  setConclusion(
+    `配置就绪态:${_explicit.length}/${_items.length} 项已显式配置,热生效 ${(snap.hot_reloaded || []).length} 项`,
+    "保存配置", () => { const first = box.querySelector(".st-edit input"); if (first) first.focus(); },
+    `当前基线 ${esc(currentBaseline)} · 评测集 ${esc(currentEvalset)} · 服务端 .env 托管`);
   const groups = [
     ["hot_reloaded", "热生效项", "cycle", "保存后立即生效,无需重启(当前为 LLM 智能层相关配置)"],
     ["requires_restart", "启动期项", "clock", "只在服务启动时读取:已写入 .env,仍需重启进程才生效"],
@@ -410,6 +434,14 @@ async function renderSettings() {
           接口没有下发「申请入口」字段,所以这里不放任何外链 —— 每一项的「填写示例」就是权威格式。
           部署与申请步骤见 <a class="linklike" href="/help" target="_blank" rel="noopener">文档中心</a>。
         </p>
+      </div>
+    </div>
+    <div class="card">
+      <h3><span class="h-ico">${icon("activity", 16)}</span>当前上下文</h3>
+      <div class="page-context">
+        <div class="pc-item"><b>当前基线</b><span>${esc(currentBaseline)}</span></div>
+        <div class="pc-item"><b>当前评测集</b><span>${esc(currentEvalset)}</span></div>
+        <div class="pc-item"><b>配置项</b><span>${_items.length} 项 · ${_explicit.length} 项已显式配置</span></div>
       </div>
     </div>`;
   repaintSummary();
@@ -489,7 +521,7 @@ function setAiOpen(open) {
   const bt = $("#back-top");   // 面板展开时主区让位,浮动钮会压在面板上:一并隐藏
   if (bt) bt.style.display = willOpen ? "none" : "";
   const nav = $("#nav-assistant");
-  if (nav) nav.classList.toggle("active", willOpen);
+  if (nav) { nav.classList.toggle("on", willOpen); nav.setAttribute("aria-expanded", String(willOpen)); }
   try { localStorage.setItem("harness_ai_open", willOpen ? "1" : "0"); } catch {}
 }
 function setSideCollapsed(collapsed) {
@@ -566,7 +598,7 @@ async function renderAiPanel() {
     : [{ evalset_id: "evalset_v1", case_count: "—" }];
   $("#ai-mode-chip").textContent = status.configured ? "真实端点" : "离线 Mock";
   const prov = status.configured
-    ? `<span class="chip2 good">${icon("check", 12)} 已接入真实端点</span>`
+    ? `<span class="sig state-ok"><i></i> 已接入真实端点</span>`
     : `<span class="chip2 plain">离线 Mock(未配置 LLM_API_KEY,零成本可复现)</span>`;
   $("#ai-body").innerHTML = `
     <div class="ai-sec">
@@ -618,7 +650,7 @@ async function renderAiPanel() {
 function showAsstEditor(d) {
   asstDraft = d;
   $("#asst-editor").innerHTML = `
-    <div class="ai-draft">
+    <div class="ai-draft is-draft">
       <div style="font-size:12px;font-weight:700">${icon("spark", 13)} 草稿 ${esc(d.draft_id)}
         <span class="muted" style="font-weight:400"> · ${esc(d.llm.model)} 生成</span></div>
       <div class="muted" style="margin-top:2px;font-size:11.5px">${esc(d.rationale)}</div>
@@ -638,8 +670,8 @@ async function renderAsstDrafts() {
   const drafts = await api("/api/llm/drafts").catch(() => []);
   box.innerHTML = drafts.length ? `
     <p class="muted" style="margin:12px 0 2px;font-weight:700;font-size:11.5px">草稿记录(drafts/)</p>
-    ${drafts.map(d => `<div class="ai-run">
-      <span class="pill ${d.status === "confirmed" ? "pass" : d.status === "pending" ? "na" : "fail"}">${esc(d.status)}</span>
+    ${drafts.map(d => `<div class="ai-run ${d.status === "pending" ? "is-draft" : "is-archived"}">
+      <span class="sig ${d.status === "confirmed" ? "state-ok" : d.status === "pending" ? "state-warn" : "state-neutral"}"><i></i>${esc(d.status)}</span>
       <span class="rp-purpose" title="${esc(d.title)} · 期望 ${esc(d.expected_level)}">${esc(d.title)}</span>
       ${d.status === "pending"
         ? `<button class="linklike" onclick="llmLoadDraft('${esc(d.draft_id)}')">编辑</button>`
@@ -673,7 +705,17 @@ async function llmConfirmDraft(btn) {
   await withBusy(btn, async () => {
     const out = await api(`/api/llm/drafts/${encodeURIComponent(asstDraft.draft_id)}/confirm`, {
       title: $("#asst-t").value, label: $("#asst-l").value, expected_level: $("#asst-lv").value });
-    toast(`已沉淀 ${out.case.case_id} 并加入评测集`);
+    const cid = out.case.case_id;
+    toast(`已沉淀 ${cid} 并加入评测集`, false, {
+      actionLabel: "撤销", duration: 8000,
+      onAction: async () => {
+        try {
+          await api("/api/cases/" + encodeURIComponent(cid), null, "DELETE");
+          toast(`已撤销 ${cid}`);
+          await renderAsstDrafts(); refreshCasesIfVisible(); loadHealth();
+        } catch (e) { toast(e.message, true); }
+      },
+    });
     $("#asst-editor").innerHTML = `<div class="hint ok">${icon("check", 15)}<span>
       草稿已确认为 <b>${esc(out.case.case_id)}</b>,已加入评测集 —— 可回评测看板重跑自进化验证效果。</span></div>`;
     asstDraft = null; await renderAsstDrafts(); refreshCasesIfVisible(); loadHealth();

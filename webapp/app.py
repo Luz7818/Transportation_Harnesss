@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import os
 import re
@@ -66,7 +67,7 @@ try:
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import FileResponse, JSONResponse
     from fastapi.staticfiles import StaticFiles
-    from pydantic import BaseModel
+    from pydantic import BaseModel, Field
     from starlette.types import Scope
 except ModuleNotFoundError as exc:
     sys.exit(f"缺少依赖 {exc.name!r}:请先在当前 Python 环境执行  pip install -e .")
@@ -106,8 +107,9 @@ _PROXY_HINT_HEADERS = ("forwarded", "x-forwarded-for", "x-real-ip")
 _CASE_LOCK = threading.Lock()    # 沉淀 case + 更新评测集是复合操作,整体串行化
 _EVOLVE_LOCK = threading.Lock()  # 自进化循环全库读写,不允许并发执行
 _AUTH_STORE = auth_mod.load_store()
+_MAX_BODY_BYTES = 1024 * 1024    # 请求体上限 1MB(B9),超限直接 413
 
-app = FastAPI(title="交通分析自进化 Harness", version="2.3.0")
+app = FastAPI(title="交通分析自进化 Harness", version="2.4.0")
 
 
 # OpenAPI 安全方案:鉴权在中间件里做,FastAPI 感知不到,这里显式声明,
@@ -217,6 +219,13 @@ async def auth_middleware(request: Request, call_next):
       → Authorization: Bearer(小程序)→ 会话 Cookie(网页),任一通过即放行。
     """
     path = request.url.path
+    cl = request.headers.get("content-length")
+    if cl:
+        try:
+            if int(cl) > _MAX_BODY_BYTES:
+                return JSONResponse({"detail": "请求体过大(上限 1MB)"}, status_code=413)
+        except ValueError:
+            pass
     if (path.startswith("/api/") and AUTH_MODE != "open"
             and _AUTH_STORE.get("default_credentials")
             and not (path.startswith("/api/auth/") or path == "/api/health")):
@@ -229,8 +238,10 @@ async def auth_middleware(request: Request, call_next):
               or path in ("/api/health", "/api/settings"))
     if AUTH_MODE == "open" or exempt:
         return await call_next(request)
-    # 时序安全比较:直接 == 逐字节短路,理论上可被响应时间侧信道逐位猜出令牌
-    if AUTH_TOKEN and hmac.compare_digest(request.headers.get("X-API-Token", ""), AUTH_TOKEN):
+    # 时序安全比较:统一 bytes 化,非 ASCII 请求头不得触发 compare_digest 的 TypeError
+    if AUTH_TOKEN and hmac.compare_digest(
+            request.headers.get("X-API-Token", "").encode("utf-8"),
+            AUTH_TOKEN.encode("utf-8")):
         return await call_next(request)
     username = _session_user(request)
     if username:
@@ -248,48 +259,55 @@ async def on_unhandled(request: Request, exc: Exception):
 
 
 class AnalyzeBody(BaseModel):
-    version: str
-    dataset_name: str
+    version: str = Field(max_length=64)
+    dataset_name: str = Field(max_length=128)
 
 
 class CaseBody(BaseModel):
-    title: str
-    label: str
-    dataset_name: str
-    segment: str
-    expected_level: str
+    title: str = Field(max_length=200)
+    label: str = Field(max_length=100)
+    dataset_name: str = Field(max_length=128)
+    segment: str = Field(max_length=128)
+    expected_level: str = Field(max_length=32)
     expected_saturation: float | None = None
     saturation_tol: float = 0.01
-    notes: str = ""
+    notes: str = Field(default="", max_length=2000)
     add_to_evalset: bool = True
-    source: str = "网页提交"
+    source: str = Field(default="网页提交", max_length=64)
 
 
 class EvalRunBody(BaseModel):
-    version: str
-    evalset: str = "evalset_v1"
+    version: str = Field(max_length=64)
+    evalset: str = Field(default="evalset_v1", max_length=128)
 
 
 class EvolveBody(BaseModel):
-    evalset: str = "evalset_v1"
-    baseline: str = "v0"   # 基线版本:增量验证新版本时传当前最佳(如 v2)
+    evalset: str = Field(default="evalset_v1", max_length=128)
+    baseline: str = Field(default="v0", max_length=64)   # 增量验证新版本时传当前最佳(如 v2)
 
 
 class LoginBody(BaseModel):
-    username: str
-    password: str
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=256)
 
 
 class PasswordBody(BaseModel):
-    old_password: str
-    new_password: str
+    old_password: str = Field(max_length=256)
+    new_password: str = Field(max_length=256)
 
 
 @app.post("/api/auth/login", tags=["auth"])
-def api_login(body: LoginBody, response: Response) -> dict:
+def api_login(body: LoginBody, response: Response, request: Request) -> dict:
+    ip = (request.client.host if request.client else "") or "unknown"
+    retry_after = (auth_mod.check_login_rate(f"ip:{ip}")
+                   or auth_mod.check_login_rate(f"user:{body.username}"))
+    if retry_after:
+        raise HTTPException(429, f"登录请求过于频繁,请 {retry_after} 秒后重试",
+                            headers={"Retry-After": str(retry_after)})
     locked = auth_mod.login_locked(body.username)
     if locked:
-        raise HTTPException(429, f"失败次数过多,账号已锁定,请 {locked} 秒后重试")
+        raise HTTPException(429, f"失败次数过多,账号已锁定,请 {locked} 秒后重试",
+                            headers={"Retry-After": str(locked)})
     if not auth_mod.verify_password(_AUTH_STORE, body.username, body.password):
         remain = auth_mod.login_locked(body.username)
         detail = "用户名或密码错误"
@@ -298,7 +316,7 @@ def api_login(body: LoginBody, response: Response) -> dict:
         raise HTTPException(401, detail)
     token = auth_mod.make_token(_AUTH_STORE, body.username)
     response.set_cookie(COOKIE_NAME, token, max_age=auth_mod.SESSION_TTL,
-                        httponly=True, samesite="lax", path="/", secure=COOKIE_SECURE)
+                        httponly=True, samesite="strict", path="/", secure=COOKIE_SECURE)
     # token 与 Set-Cookie 里那枚完全相同:带不了 Cookie 的客户端(小程序)改用它,
     # 之后每次请求发 `Authorization: Bearer <token>`;expires_at 为 unix 秒。
     return {"ok": True, "username": body.username,
@@ -306,7 +324,10 @@ def api_login(body: LoginBody, response: Response) -> dict:
 
 
 @app.post("/api/auth/logout", tags=["auth"])
-def api_logout(response: Response) -> dict:
+def api_logout(request: Request, response: Response) -> dict:
+    username = _session_user(request)
+    if username:
+        auth_mod.revoke_sessions(_AUTH_STORE, username)  # Bearer/Cookie 通道一并吊销
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
@@ -331,10 +352,11 @@ def api_change_password(request: Request, body: PasswordBody) -> dict:
             raise HTTPException(400, "原密码不正确")
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    token = auth_mod.make_token(_AUTH_STORE, username)  # 重签会话,当前登录不中断
-    response = JSONResponse({"ok": True})
+    token = auth_mod.make_token(_AUTH_STORE, username)  # 重签会话(新 epoch),当前登录不中断
+    response = JSONResponse({"ok": True, "token": token,
+                             "expires_at": auth_mod.token_expires_at(token)})
     response.set_cookie(COOKIE_NAME, token, max_age=auth_mod.SESSION_TTL,
-                        httponly=True, samesite="lax", path="/", secure=COOKIE_SECURE)
+                        httponly=True, samesite="strict", path="/", secure=COOKIE_SECURE)
     return response
 
 
@@ -448,13 +470,15 @@ def service_worker() -> FileResponse:
 
 @app.get("/api/health", tags=["metadata"])
 def api_health() -> dict:
+    cases = storage.load_cases()
     return {
         "status": "ok",
         "app_version": app.version,
         "auth_mode": AUTH_MODE,
         "default_credentials": bool(_AUTH_STORE.get("default_credentials")),
         "versions": list(PIPELINES),
-        "case_count": len(storage.load_cases()),
+        "case_count": len(cases),
+        "case_corrupt": storage.corrupt_case_count(),
         "evalset_count": len(storage.list_evalsets()),
         "report_count": len(storage.list_reports()),
     }
@@ -619,29 +643,35 @@ def _create_case_from_body(body: CaseBody) -> dict:
             source=(body.source or "网页提交")[:20], notes=body.notes.strip(),
         )
         path = storage.save_case(case)
-        added = storage.add_case_to_evalset(case.case_id) if body.add_to_evalset else False
+        try:
+            added = storage.add_case_to_evalset(case.case_id) if body.add_to_evalset else False
+        except Exception:
+            # 评测集更新失败:回滚已落盘的 case,避免孤儿文件与重试重复 case
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+            raise
     return {"saved": _rel_to_root(path), "added_to_evalset": added, "case": case.to_dict()}
 
 
 # ================= LLM 智能层(详见 docs/LLM.md) =================
 
 class DraftBody(BaseModel):
-    complaint: str
-    dataset_name: str
-    segment_id: str | None = None
+    complaint: str = Field(max_length=2000)
+    dataset_name: str = Field(max_length=128)
+    segment_id: str | None = Field(default=None, max_length=128)
 
 
 class DraftConfirmBody(BaseModel):
-    title: str | None = None
-    label: str | None = None
-    expected_level: str | None = None
+    title: str | None = Field(default=None, max_length=200)
+    label: str | None = Field(default=None, max_length=100)
+    expected_level: str | None = Field(default=None, max_length=32)
     expected_saturation: float | None = None
-    notes: str = ""
+    notes: str = Field(default="", max_length=2000)
 
 
 class DiagnoseBody(BaseModel):
-    version: str = "v2"
-    evalset: str = "evalset_v1"
+    version: str = Field(default="v2", max_length=64)
+    evalset: str = Field(default="evalset_v1", max_length=128)
 
 
 @app.get("/api/llm/status", tags=["llm"])
@@ -678,29 +708,30 @@ def api_llm_discard(draft_id: str) -> dict:
 @app.post("/api/llm/drafts/{draft_id}/confirm", tags=["llm"])
 def api_llm_confirm(draft_id: str, body: DraftConfirmBody) -> dict:
     """人工确认草稿 → 走与手工沉淀完全相同的校验/落盘路径(Human-in-the-loop)。"""
-    draft = llm_store.load_draft(draft_id)
-    if draft is None:
-        raise HTTPException(404, f"草稿不存在:{draft_id!r}")
-    if draft["status"] != "pending":
-        raise HTTPException(409, f"草稿已处理(当前状态:{draft['status']})")
-    provided = body.model_fields_set
-    case_body = CaseBody(
-        title=(body.title if "title" in provided and body.title else draft["title"]),
-        label=(body.label if "label" in provided and body.label else draft["label"]),
-        dataset_name=draft["dataset_name"],
-        segment=draft["segment_id"] or "",
-        expected_level=(body.expected_level if "expected_level" in provided and body.expected_level
-                        else draft["expected_level"]),
-        expected_saturation=(body.expected_saturation if "expected_saturation" in provided
-                             else draft["expected_saturation"]),
-        notes=body.notes or draft["complaint"][:200],
-        add_to_evalset=True,
-        source="LLM 草稿·人工确认",
-    )
-    result = _create_case_from_body(case_body)  # 复用与手工沉淀完全相同的校验与落盘
-    draft["status"] = "confirmed"
-    draft["confirmed_case_id"] = result["case"]["case_id"]
-    llm_store.save_draft(draft)
+    with llm_store.draft_guard():  # 状态检查 + 落盘 + 状态更新在同一临界区,避免重复确认
+        draft = llm_store.load_draft(draft_id)
+        if draft is None:
+            raise HTTPException(404, f"草稿不存在:{draft_id!r}")
+        if draft["status"] != "pending":
+            raise HTTPException(409, f"草稿已处理(当前状态:{draft['status']})")
+        provided = body.model_fields_set
+        case_body = CaseBody(
+            title=(body.title if "title" in provided and body.title else draft["title"]),
+            label=(body.label if "label" in provided and body.label else draft["label"]),
+            dataset_name=draft["dataset_name"],
+            segment=draft["segment_id"] or "",
+            expected_level=(body.expected_level if "expected_level" in provided and body.expected_level
+                            else draft["expected_level"]),
+            expected_saturation=(body.expected_saturation if "expected_saturation" in provided
+                                 else draft["expected_saturation"]),
+            notes=body.notes or draft["complaint"][:200],
+            add_to_evalset=True,
+            source="LLM 草稿·人工确认",
+        )
+        result = _create_case_from_body(case_body)  # 复用与手工沉淀完全相同的校验与落盘
+        draft["status"] = "confirmed"
+        draft["confirmed_case_id"] = result["case"]["case_id"]
+        llm_store.save_draft(draft)
     return {"saved": result["saved"], "added_to_evalset": result["added_to_evalset"],
             "case": result["case"], "draft_id": draft_id}
 
@@ -712,6 +743,9 @@ def api_llm_diagnose(body: DiagnoseBody) -> dict:
         return llm_workflows.diagnose_failures(body.version, body.evalset)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    except FileNotFoundError as exc:
+        known = ", ".join(e["evalset_id"] for e in storage.list_evalsets())
+        raise HTTPException(404, f"评测集不存在 {body.evalset!r}(可选:{known})") from exc
     except KeyError as exc:
         raise HTTPException(400, str(exc)) from exc
     except LLMError as exc:
@@ -832,14 +866,18 @@ def _pair_check_diffs(ra: dict, rb: dict) -> list[dict]:
     return out
 
 
-@app.get("/api/compare", tags=["reports"])
-def api_compare(a: str, b: str) -> dict:
+def _load_report_or_404(report_id: str) -> dict:
     try:
-        pa, pb = storage.load_report(a), storage.load_report(b)
+        return storage.load_report(report_id)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except FileNotFoundError as exc:
-        raise HTTPException(404, f"报告不存在:{exc}") from exc
+        raise HTTPException(404, f"报告不存在:{report_id!r}") from exc
+
+
+@app.get("/api/compare", tags=["reports"])
+def api_compare(a: str, b: str) -> dict:
+    pa, pb = _load_report_or_404(a), _load_report_or_404(b)
     # 跨评测集守卫:按 case_id 并集配对会把单侧 case 混入差分,令
     # newly_passed/regressed 失真;两报告必须出自同一评测集(看板下拉已从
     # 源头过滤,这里只作 API 层兜底)。

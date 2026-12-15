@@ -125,9 +125,9 @@ def validate_segments(segments) -> list[str]:
     free_flow_speed 大于 0(volume 可为 null;volume=0 单值合法、摄取侧不拒)。
     除零口径(实测):capacity_per_lane=0 时 v0–v3 的 volume/capacity 除零;
     free_flow_speed=0 时 v0–v3 的 delay_index/speed_ratio 除零;lane_count=0 时
-    v1–v3 的通行能力除零(有非缺测路段时);有效路段 volume 合计为 0 时 v2/v3 在
-    全局流量加权指数处除零(pipeline/versions.py 的 _analyze),该除零点归管线侧
-    守卫(第 3 轮 H5 须覆盖),不在摄取侧拒。
+    v1–v3 的通行能力除零(有非缺测路段时);有效路段 volume 合计为 0 时
+    pipeline/versions.py 的 _analyze 返回 global_congestion_index=None(管线侧已守卫),
+    不在摄取侧拒。
     """
     if not isinstance(segments, list):
         return [f"segments 必须是数组,实际 {type(segments).__name__}"]

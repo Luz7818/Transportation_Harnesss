@@ -87,6 +87,14 @@ class TestV2:
         out = analyze_v2([_seg(volume=None)])
         assert out["global_congestion_index"] is None
 
+    def test_zero_total_volume_index_is_none(self):
+        """全部有效路段 volume=0(摄取侧合法)时全局流量加权不得除零。"""
+        for analyze in (analyze_v2, analyze_v3):
+            out = analyze([_seg(volume=0), _seg(segment_id="B", volume=0)])
+            assert out["global_congestion_index"] is None
+            assert len(out["segments"]) == 2
+            assert out["segments"][0]["classification"] == "畅通"
+
 
 class TestV3:
     """v3 排队回溢升级带:[0.70,0.8) × 速度比<0.50;其余行为与 v2 一致。"""

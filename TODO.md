@@ -5,8 +5,8 @@
 
 ## 当前进度
 
-- 正在做：无——「v2.3.0 收口批」（数据集溯源贯通 / 摄取 CLI / 对比守卫 / CLI compare / 看板体验批）已完成（2026-11-09，见 HISTORY）
-- 下一个：任务 3（2.0 真实数据接入；前置已清——`source`/`captured_at` 溯源字段与 `scripts/import_dataset.py` 摄取通道已就位，换数据源即走该 CLI）或任务 4（建议文案真实复验,仍待端点配额）
+- 正在做：无——「v2.4.0 发布定稿」（三轮施工与复审收口：H1/U1/B2/FX/B1/U2/B3/U10/U11 + 复审修复，版本五处同步、文档与 SDK 构建产物对齐）已完成（2026-12-16，见 HISTORY）
+- 下一个：v2.4.1 首批——H2 与 B6（资产写入安全：同秒归档覆盖、case 沉淀非原子、取号回收、草稿确认竞态；与 B5 同改 `harness/storage.py` 与 `webapp/app.py`）；其后 B16/B17、B7/B9/B10/B12/H3/H4/H5、U9/U3/U6/U5/U4、视觉结构项（结论先行/闭环卡）与 U7/W/F1 等遗留项（清单见 HISTORY v2.4.0「未做」）
 
 ## 任务计划
 
@@ -22,6 +22,7 @@
 
 ## 完成记录
 
+- [x] v2.4.0 发布定稿(三轮施工与复审收口):H1 判分与重放健壮性(metric 容差 1e-9 / 判分器异常只判该检查 / 数据集非 OSError 异常与 OSError 统一文案不露绝对路径 / 空评测集 400 与 CLI 退出码 1)+ U1 设计令牌对比度实测压到 AA 与 9 个语义令牌 + B2 数据集摄取校验收口(CSV 多列/非数组 segments/数值边界/utf-8-sig/captured_at)+ FX 启动单点、AbortError 与 SW 预缓存一致性 + B1 LLM 输出与调用健壮性(MAX_PROMPT_CHARS/字段校验/重试异常/诊断预算与归一/防幻觉)+ U2 焦点环/占位符/暗色状态胶囊/筛选选中态 + B3 compose 标签与 check_release 五处断言/部署入口补课 + U10 主操作收敛与对比页空态行动入口 + U11 手机 390 首屏与导航收口;复审修复 showApp 页签衔接、浏览器冒烟 3.15 等待、scripts/README 引用与手机任务区展开滚动;版本 2.3.0→2.4.0 五处同步、docs/openapi.json 重导、sdk/dist 2.4.0 wheel/sdist 重建、文档对齐、测试 423 例/21 文件 —— 2026-12-16(见 HISTORY)
 - [x] v2.3.0 收口批:数据集溯源字段贯通(`list_datasets` 增回 `source`/`captured_at` 经 `/api/datasets` 透出)+ 数据集摄取 CLI `scripts/import_dataset.py`(CSV/JSON 校验原子写,落地「新数据源」扩展点)+ `/api/compare` 跨评测集守卫(400 + 看板下拉按 A 侧评测集过滤)+ `harness-client compare` 子命令(回归退出码 1,「CI 里守回归」落地)+ 看板体验批(`--ease-spring` 弹簧曲线 / 主题切换 VT 圆形揭示 / 缓存穿透)—— 2026-11-09(见 HISTORY)
 - [x] 令牌归仓批2:动效时长散值贴梯收权(app.css 79 处+help.html 12 处,行占比 26%→59%,非豁免散值行清零)+ tokens.css 扩静态全 token 单源(字号阶九档 R1/间距九档 R3/tnum R9,tnum 随批消费 14 处)+ 删 --hv-fico-bg 死令牌两处 + SW shell v14/css v=3 缓存穿透 —— 2026-11-12(核查报告批2,见 HISTORY)
 - [x] 文档清零批3:TH4-3 文档侧随批核对——deploy-guide.md 部署第 3 步不再承诺「load 后直接 up -d(免网络)」(docker-compose.yml:6 仍钉 2.1.0 未随版本升位,交付 tar 打的是 2.3.0 标签,直接 up 会去 registry 拉不存在的 2.1.0 而部署失败),改为 load 后 `docker tag` 对号 compose 标签(以 `grep image:` 实测为准,升位修复后此步可省)再 `up -d`;升级条目 `up -d --build` 改对号后 `up -d`(用交付镜像,免目标机重建),删「compose 已对号」不实承诺;docs/DEPLOY.md:145 交付包三步走同步;顺带清零 目录说明.md「四个数据卷」漂移(实为 6:评测资产 4 + LLM 层 2);compose 标签升位(2.1.0→2.3.0)属配置/代码侧另批处理 —— 2026-11-12(核查报告批3,见 HISTORY)

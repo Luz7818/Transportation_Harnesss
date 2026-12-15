@@ -11,7 +11,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import secrets
 import threading
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 
@@ -21,7 +23,7 @@ DRAFTS_DIR = storage.PROJECT_ROOT / "drafts"
 CACHE_DIR = storage.PROJECT_ROOT / "llm_cache"
 JOURNAL_FILE = storage.PROJECT_ROOT / "llm_runs.jsonl"
 
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()
 _UNSAFE = re.compile(r"[^A-Za-z0-9_\-\u4e00-\u9fff]")
 
 
@@ -89,20 +91,49 @@ def _draft_path(draft_id: str) -> Path:
     return DRAFTS_DIR / f"{draft_id}.json"
 
 
-def next_draft_id() -> str:
+def _next_draft_id_unlocked() -> str:
     numbers = [int(m.group(1)) for p in DRAFTS_DIR.glob("draft-*.json")
                if (m := re.fullmatch(r"draft-(\d+)", p.stem))]
     return f"draft-{max(numbers, default=0) + 1:04d}"
 
 
-def save_draft(draft: dict) -> Path:
+def next_draft_id() -> str:
     with _LOCK:
-        DRAFTS_DIR.mkdir(parents=True, exist_ok=True)
-        path = _draft_path(draft["draft_id"])
-        tmp = path.with_suffix(".tmp")
+        return _next_draft_id_unlocked()
+
+
+def _write_draft_unlocked(draft: dict) -> Path:
+    DRAFTS_DIR.mkdir(parents=True, exist_ok=True)
+    path = _draft_path(draft["draft_id"])
+    tmp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
         tmp.write_text(json.dumps(draft, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(path)
+    finally:
+        with suppress(OSError):
+            tmp.unlink(missing_ok=True)
     return path
+
+
+def create_draft(fields: dict) -> dict:
+    """在单一锁内取号 + 落盘:并发创建草稿不会拿到相同 draft_id 互相覆盖。"""
+    with _LOCK:
+        draft = dict(fields)
+        draft["draft_id"] = _next_draft_id_unlocked()
+        _write_draft_unlocked(draft)
+        return draft
+
+
+def save_draft(draft: dict) -> Path:
+    with _LOCK:
+        return _write_draft_unlocked(draft)
+
+
+@contextmanager
+def draft_guard():
+    """草稿状态检查 / 落盘 / 更新的事务锁(可重入,内部 save_draft 可嵌套)。"""
+    with _LOCK:
+        yield
 
 
 def load_draft(draft_id: str) -> dict | None:
@@ -125,8 +156,9 @@ def list_drafts() -> list[dict]:
 
 
 def delete_draft(draft_id: str) -> bool:
-    path = _draft_path(_UNSAFE.sub("_", str(draft_id)))
-    if not path.exists():
-        return False
-    path.unlink()
-    return True
+    with _LOCK:
+        path = _draft_path(_UNSAFE.sub("_", str(draft_id)))
+        if not path.exists():
+            return False
+        path.unlink()
+        return True
