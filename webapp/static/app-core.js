@@ -315,6 +315,8 @@ function withViewTransition(applySwap) {
   const once = () => { if (ran) return; ran = true; applySwap(); };
   const bail = setTimeout(once, 350);
   const vt = document.startViewTransition(() => { clearTimeout(bail); once(); });
+  vt.ready.catch(() => {});      // 被新 VT 抢先跳过时,丢弃返回值的调用点(switchTab/setFilter)也不漏拒绝
+  vt.finished.catch(() => {});
   return vt;
 }
 
@@ -341,7 +343,7 @@ function toggleTheme(clickX, clickY) {
         if (root.dataset.vt === "theme") delete root.dataset.vt;
         toggleTheme._vt = null;
       }
-    });
+    }).catch(() => {});
   } else toggleTheme._vt = null;
 }
 
@@ -378,7 +380,7 @@ function showView(name) {
             delete document.documentElement.dataset.vt;
           showView._vt = null;
         }
-      });
+      }).catch(() => {});
     } else showView._vt = null;
   } else {
     applySwap();
@@ -386,7 +388,14 @@ function showView(name) {
   }
 }
 function showWelcome() { showView("welcome"); }
-function showLogin() { $("#login-err").innerHTML = ""; showView("login"); $("#login-user").focus(); }
+function showLogin() {
+  $("#login-err").innerHTML = "";
+  showView("login");
+  const focusUser = () => $("#login-user").focus();
+  // 有过渡:等视图过渡收场再聚焦(不抄 showApp 的 900ms 兜底,免得把已点密码框的用户拽回用户名框)
+  if (showView._vt) showView._vt.finished.finally(focusUser).catch(() => {});
+  else focusUser();
+}
 function showApp(username) {
   $("#user-name").textContent = username;
   $("#user-avatar").textContent = (username[0] || "A").toUpperCase();
@@ -394,11 +403,17 @@ function showApp(username) {
   showView("app");
   let tab = null;
   try { tab = sessionStorage.getItem("harness_tab"); } catch {}
-  let went = false;
-  const go = () => { if (went) return; went = true; switchTab(TASK_RENDERERS[tab] || renderers[tab] ? tab : "dashboard"); };
+  let went = false, fallback = null;
+  const go = () => {
+    clearTimeout(fallback);
+    if (went) return;
+    went = true;
+    switchTab(TASK_RENDERERS[tab] || renderers[tab] ? tab : "dashboard");
+  };
   if (showView._vt) {
-    showView._vt.finished.finally(go).catch(() => {});   // 两拍衔接:链在 finished( promise )上
-    setTimeout(go, 900);                                 // 渲染暂停时兜底触发
+    // 两拍衔接:过渡正常收场才恢复页签;被新过渡抢先跳过(用户已点别的页签)时不抢切,交给新过渡
+    showView._vt.finished.then(go, () => clearTimeout(fallback));
+    fallback = setTimeout(go, 900);                      // 渲染暂停时兜底触发
   } else go();
   loadHealth(); initAiPanel();
 }
@@ -407,6 +422,8 @@ async function enterApp() {
   catch { showLogin(); }
 }
 async function boot() {
+  if (window.__booted) return;   // 幂等护栏:app-core 与 app-manage 双入口只真正启动一次
+  window.__booted = true;
   loadHealth();
   const who = async () => { try { return (await api("/api/auth/me")).username; } catch { return null; } };
   // 刷新(同标签页重载):停在离开时的视图;全新打开:已登录 → 欢迎页,未登录 → 登录页
@@ -809,4 +826,3 @@ window.addEventListener("appinstalled", () => {
   window.addEventListener("offline", () => toast("网络已断开,展示的是离线缓存数据", true));
   window.addEventListener("online", () => toast("网络已恢复"));
 })();
-boot();

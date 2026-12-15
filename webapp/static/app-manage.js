@@ -516,7 +516,8 @@ function setTaskCollapsed(collapsed) {
 function initAiPanel() {
   let pref = null;
   try { pref = localStorage.getItem("harness_ai_open"); } catch {}
-  setAiOpen(pref === null ? window.innerWidth >= 1440 : pref === "1");
+  // 1440 默认收起 AI 面板:侧栏+任务区+AI+导轨同开会把工作区挤到 ~492px
+  setAiOpen(pref === null ? window.innerWidth >= 1600 : pref === "1");
   renderAiPanel();
 }
 async function renderAiPanel() {

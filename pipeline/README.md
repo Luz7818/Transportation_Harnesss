@@ -35,7 +35,7 @@
 `scripts/import_dataset.py` 的数据集摄取 CLI**（校验 + 原子写,2.3.0 起的「新数据源」扩展点）——
 除此之外它是手工维护的资产
 （复核，在仓库根执行：`grep -rn "DATA_DIR" --include=*.py . | grep -v __pycache__` → 12 行,
-写只有 `scripts/import_dataset.py:228` 一处）。
+写只有 `scripts/import_dataset.py` 的 `storage._write_json(target, doc)` 一处）。
 `python scripts/backup.py` 会把它与 `cases/`、`evalsets/`、`reports/` 一起打包。字段与口径见下一节。
 
 ## 数据集格式

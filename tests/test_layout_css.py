@@ -2,7 +2,7 @@
 
 CI 里没有浏览器(真实渲染由 node scripts/browser_smoke.mjs 在本地跑),这里钉的是样式规则本身:
 - KPI 条(app-board.js 恒为四格):列数必须显式。auto-fit 按最小轨宽自动数列,四格落在 360~480px 的
-  容器里就排成 3+1 —— 第 4 格掉到第二行、竖线接不上(1024 视口,以及 1440 视口默认展开 AI 面板时)。
+  容器里就排成 3+1 —— 第 4 格掉到第二行、竖线接不上(1024 视口,以及 1440 视口手动展开 AI 面板时)。
 - 智能助手导轨 #ai-rail:≤1200px 是贴右缘的 fixed 浮层;≤960px 外壳转纵向堆叠、主区只留 16px 内边距,
   浮层直接压在 Case 列表首行的复选框上(390 视口)。
 """
@@ -104,3 +104,46 @@ class TestAiRail:
         hidden = {sel for sel, body in _blocks(narrow)
                   if sel in {"#nav-assistant", ".nav-item"} and "none" in " ".join(_values(narrow, sel, "display"))}
         assert not hidden, f"≤960px 档把 AI 入口也藏掉了:{sorted(hidden)}"
+
+
+# ───────────────────────── 窄工作区:闭环步骤与 Case 表单 ─────────────────────────
+
+
+class TestNarrowWorkbench:
+    def test_loop_steps_use_three_column_grid_and_nowrap_titles(self):
+        """窄容器(1024 默认 / 1440 手动展开 AI 栏)闭环改 3 列 × 2 行,4 字标题不许折成 3+1,箭头让位。"""
+        assert _values(APP_CSS, ".step .s-title", "white-space") == ["nowrap"], (
+            ".step .s-title 未禁止折行:窄容器里「收集反馈」会被折成 3+1")
+        blocks = _at_blocks(APP_CSS, "@container (max-width: 760px)")
+        assert len(blocks) == 1, f"app.css 应有且只有一段 @container (max-width: 760px),实际 {len(blocks)} 段"
+        narrow = blocks[0]
+        assert _values(narrow, ".loop", "grid-template-columns") == ["repeat(3, minmax(0, 1fr))"], (
+            "≤760 容器闭环未改 3 列网格:6 步挤在单行里标题仍会折行")
+        assert _values(narrow, ".s-arrow", "display") == ["none"], "≤760 容器闭环箭头没有隐藏,会占掉网格列位"
+
+    def test_case_form_row3_switches_to_two_columns_in_narrow_container(self):
+        """容器 ≤520px 时三列表单改两列,输入框不再被压到 ~110px。"""
+        blocks = [b for b in _at_blocks(APP_CSS, "@container (max-width: 520px)")
+                  if _values(b, ".row3", "grid-template-columns")]
+        assert blocks, "app.css 缺少针对 ≤520 容器的 .row3 规则"
+        assert _values(blocks[-1], ".row3", "grid-template-columns") == ["1fr 1fr"], (
+            "≤520 容器 .row3 未改两列:三列表单输入框过窄、占位被硬裁")
+
+    def test_input_placeholder_truncates_with_ellipsis(self):
+        assert _values(APP_CSS, "input::placeholder, textarea::placeholder", "text-overflow") == ["ellipsis"], (
+            "输入框占位文字被裁时缺少省略号")
+
+
+class TestAiPanelDefault:
+    def test_ai_panel_closed_by_default_at_1440(self):
+        """1440 默认不展开 AI 面板:侧栏+任务区+AI+导轨同开时工作区仅 ~492px。"""
+        src = (STATIC / "app-manage.js").read_text(encoding="utf-8")
+        m = re.search(r"setAiOpen\(pref === null \? window\.innerWidth >= (\d+) : pref === \"1\"\)", src)
+        assert m, "app-manage.js 的 initAiPanel 默认展开阈值找不到"
+        assert int(m.group(1)) > 1440, f"1440 仍默认展开 AI 面板(阈值 {m.group(1)}),工作区会被挤到 ~492px"
+
+    def test_smoke_1440_default_expectation_matches(self):
+        smoke = (STATIC.parents[1] / "scripts" / "browser_smoke.mjs").read_text(encoding="utf-8")
+        m = re.search(r"ensureAi\(vp\.width >= (\d+)\)", smoke)
+        assert m, "browser_smoke.mjs 第 7 旅程的 AI 默认形态断言找不到"
+        assert int(m.group(1)) > 1440, "冒烟第 7 旅程不能在 1440 主动展开 AI 面板"

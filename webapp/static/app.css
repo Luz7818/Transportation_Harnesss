@@ -314,6 +314,8 @@ input, select, textarea { width: 100%; height: 38px; padding: 0 12px; border: 1p
                           transition: border-color var(--dur-2), box-shadow var(--dur-2) var(--ease-out), background var(--dur-2);
                           box-shadow: var(--shadow-xs); }
 textarea { height: auto; padding: 9px 12px; }
+input, select { text-overflow: ellipsis; }
+input::placeholder, textarea::placeholder { text-overflow: ellipsis; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
 input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; }
 select { appearance: none; padding-right: 32px; cursor: pointer;
@@ -322,6 +324,9 @@ select { appearance: none; padding-right: 32px; cursor: pointer;
 select.inline { width: auto; min-width: 200px; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+@container (max-width: 520px) {
+  .row3 { grid-template-columns: 1fr 1fr; }
+}
 
 .hint { display: flex; gap: 9px; background: var(--surface-2); border: 1px solid var(--line); color: var(--t2);
         border-radius: 10px; padding: 10px 13px; font-size: 12.5px; margin-top: 14px; line-height: 1.55; }
@@ -395,12 +400,14 @@ details.changes li { margin-bottom: 3px; }
                background: var(--chip-bg); border: 1px solid var(--line); }
 .step.click { cursor: pointer; }
 .step.click .s-ico { color: var(--primary); }
-.step .s-title { font-weight: 700; font-size: 12px; margin-top: 7px; }
+.step .s-title { font-weight: 700; font-size: 12px; margin-top: 7px; white-space: nowrap; }
 .step .s-sub { color: var(--t3); font-size: 10.5px; margin-top: 2px; line-height: 1.4; }
 .s-arrow { align-self: center; color: #95a0b8; flex: none; padding: 0 1px; }
 /* 闭环步骤条所在卡片作为容器:宽度不足时收起副标题,保证单行展示不横向滚动 */
 .card:has(> .loop) { container-type: inline-size; }
 @container (max-width: 760px) {
+  .loop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 4px; overflow: visible; }
+  .s-arrow { display: none; }
   .step { min-width: 0; }
   .step .s-sub { display: none; }
   .step .s-title { font-size: 11.5px; margin-top: 6px; }
@@ -1423,7 +1430,7 @@ html[data-theme="dark"] .click-node .cn-ring {
   .topbar { padding-left: 16px; padding-right: 16px; }
   .row, .row3 { grid-template-columns: 1fr; }
   .loopback { display: none; }
-  .step { min-width: 108px; }
+  .step { min-width: 0; }
   .hero-nav { padding: 14px 20px; }
   .hero h1 { font-size: 32px; }
   /* 三栏在小屏的降级:任务区变为顶部横条(AI 面板的覆盖式抽屉已上提到 1200px 块) */

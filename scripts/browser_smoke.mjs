@@ -60,19 +60,13 @@ const RUN_BUDGET_MS = 110_000;   // 整次运行的硬上限(需求是 120 秒�
  * `only` 是防掩体:这几项都是汇总类检查,只有失败明细里「每一条」都吻合这个已知形态才算已知;
  * 夹带任何新的错误照样判失败。每条都要写清证据(文件:行),否则不许往这里加。
  */
-const CAUSE_LOGIN_PAGE_401 = "登录页冷加载即有 GET /api/llm/status → 401(两次):boot() 在 app-core.js:812 与" +
-  " app-manage.js:683 各被调用一次,其中的 loadHealth()(app-core.js:410 → app-core.js:480)未登录时也照发这个" +
-  "需要登录的接口;结果被 .catch(() => null) 兜住,功能无碍,但真实浏览器控制台同样会留下两条 401 红字";
-const CAUSE_SKIPPED_TRANSITION = "页面加载时有一条未捕获异常 AbortError: Transition was skipped:同一个双重 boot() 让" +
-  " showLogin() 连着触发两次(app-core.js:420/425),第二次的 View Transition 跳过了第一次;showView 在" +
-  " app-core.js:374 给 vt.finished 挂了 .finally() 却没有 .catch(),过渡被跳过时的拒绝就漏成了未捕获异常。" +
-  "两次 /api/auth/me 响应落在一帧之内时出现,属间歇性";
+const CAUSE_LOGIN_PAGE_401 = "未登录冷加载仍有 1 次 GET /api/llm/status → 401:来源是 app-core.js:418 的 boot() 里" +
+  " app-core.js:421 调用的 loadHealth(),其 app-core.js:488 进入后于 app-core.js:491 请求了需要登录的 /api/llm/status;" +
+  "结果被 .catch(() => null) 兜住,功能无碍,但真实浏览器控制台同样会留下一条 401 红字";
 const KNOWN_FAILURES = [
   { id: "1.3", reason: CAUSE_LOGIN_PAGE_401, only: /\/api\/llm\/status$/ },
-  { id: "1.4", reason: CAUSE_SKIPPED_TRANSITION, only: /^AbortError: Transition was skipped/ },
   { id: "1.5", reason: CAUSE_LOGIN_PAGE_401, only: /^GET \/api\/llm\/status → 401$/ },
   { id: "9.1", reason: CAUSE_LOGIN_PAGE_401, only: /\/api\/llm\/status$/ },
-  { id: "9.2", reason: CAUSE_SKIPPED_TRANSITION, only: /^AbortError: Transition was skipped/ },
   { id: "9.3", reason: CAUSE_LOGIN_PAGE_401, only: /^GET \/api\/llm\/status → 401$/ },
 ];
 
@@ -789,6 +783,12 @@ async function journey1() {
   });
   await settle();
   await check("1.6", "截图:登录页", async () => `已存 ${await screenshot("login")}`);
+  await check("1.7", "冷加载登录页:视图过渡收场后焦点落在用户名输入框", async () => {
+    await waitFor(`__smoke.vtInFlight() === 0`, "登录页视图过渡收场");
+    const active = await evaluate("document.activeElement && document.activeElement.id");
+    expectEq(active, "login-user", "自动聚焦的输入框");
+    return "#login-user 获得焦点";
+  });
 }
 
 async function journey2() {
@@ -878,6 +878,24 @@ async function journey3() {
     await waitFor(`${shown("#app")} && ${hidden("#view-welcome")}`, "应用壳可见");
     await waitFor(`${activeTab("settings")} && ${shown(TABS.settings.content)}`, "「设置」页签及其内容恢复");
     return "应用壳可见,「设置」页签与主内容已恢复";
+  });
+  await check("3.15", "同步连点两个页签:View Transition 被抢先跳过也无未捕获 AbortError", async () => {
+    await waitFor(`__smoke.vtInFlight() === 0`, "3.14 进入工作台的视图过渡收场");
+    const s15 = snap();
+    await evaluate(`(() => {
+      document.querySelector('.nav-item[data-tab="dashboard"]').click();
+      document.querySelector('.nav-item[data-tab="cases"]').click();
+    })()`);
+    await waitFor(activeTab("cases"), "连点后落在「Case 管理」页签");
+    await settle();
+    if (!(await evaluate(activeTab("cases")))) {
+      throw new Error(`连点页签收场后没有停在「Case 管理」页签:${JSON.stringify(await evaluate("__smoke.state()"))}`);
+    }
+    const aborts = since(s15).exception.filter(x => /AbortError/.test(x));
+    if (aborts.length) throw new Error(`连点页签期间出现未捕获 AbortError:\n       ${aborts.join("\n       ")}`);
+    expectNoProblems("exception", s15, "连点页签");
+    await gotoTab("settings");   // 复位:4.x 起初的当前页签是设置
+    return "同步连点 dashboard → cases 后落在 Case 管理,无未捕获 AbortError;已复位到设置";
   });
 }
 
@@ -1089,8 +1107,8 @@ async function journey7() {
   for (const vp of VIEWPORTS) {
     await setViewport(vp);
     await out(`  —— 视口 ${vp.width}×${vp.height} ——\n`);
-    // 各宽度的默认形态:应用在 >= 1440px 时默认展开 AI 面板(app-manage.js 的 initAiPanel),更窄时默认收起
-    await ensureAi(vp.width >= 1440);
+    // 各宽度的默认形态:应用在 >= 1600px 时默认展开 AI 面板(app-manage.js 的 initAiPanel),更窄时默认收起
+    await ensureAi(vp.width >= 1600);
     await check(`7.${vp.width}.nav`, `${vp.width}px:五个页签导航项全部可见`, async () => {
       await waitFor(`__smoke.count(".nav-item[data-tab]") === 5 && ${shownAll(".nav-item[data-tab]")}`, "五个导航项可见");
       return "导航项 5 个,均可见";
@@ -1147,6 +1165,14 @@ async function journey8() {
     const bad = reduced.filter(s => s.max > 0.0005);
     if (bad.length) throw new Error(`${bad.length} 个抽样元素的过渡时长没有归零:${JSON.stringify(bad)}`);
     return `${reduced.length} 个抽样元素全部为 ${[...new Set(reduced.map(s => s.raw))].join("/")}(常态下如 ${Object.entries(before).filter(([, v]) => v !== "0s").slice(0, 3).map(([k, v]) => `${k}=${v}`).join(", ")})`;
+  });
+  await check("8.4", "reduce 下退出登录:登录页可见且同步聚焦用户名输入框", async () => {
+    await click('#user-row .linklike[title="退出登录"]', "侧栏「退出登录」");
+    await waitFor(`${shown("#view-login")} && ${hidden("#app")}`, "登录页可见、应用壳隐藏");
+    loggedIn = false;
+    const active = await evaluate("document.activeElement && document.activeElement.id");
+    expectEq(active, "login-user", "退出后自动聚焦的输入框");
+    return "登录页可见,#login-user 同步获得焦点";
   });
   await page.send("Emulation.setEmulatedMedia", { features: [] });   // 还原模拟
 }

@@ -7,13 +7,22 @@
 「新数据源」扩展点(docs/ARCHITECTURE.md §10)的落地面:读入 → 校验 → 复用
 harness.storage 的 _safe_name/_write_json 原子写。schema 取舍按现有合法资产
 (pipeline/data/*.json):
-  - segments 允许为空数组(同 empty.json);
+  - segments 允许为空数组(同 empty.json),但必须是数组(缺键报缺键,非数组报类型);
   - 顶层 scenario 可选(同 missing_volume.json):JSON 自带时透传,CSV 用
     --scenario-tag/--scenario-insight 成对提供;
   - 有路段时 8 字段(segment_id/name/length_km/lane_count/capacity_per_lane/
-    volume/speed/free_flow_speed)必填,数值须非负且有限,segment_id 唯一;
+    volume/speed/free_flow_speed)必填,数值非负且有限,其中 lane_count 为不小于 1
+    的整数、capacity_per_lane 与 free_flow_speed 大于 0,segment_id 唯一;
   - volume 可为 null/空单元格(同 missing_volume.json 的传感器缺测,管线按
-    「数据缺失」降级,不视为非法)。
+    「数据缺失」降级,不视为非法);volume=0 单值合法、摄取侧不拒。
+  - 输入须为 UTF-8(可带 BOM);captured_at 只认 YYYY-MM-DD HH:MM 一种格式(默认取
+    当前时间,只对默认值免检;旗标优先于 JSON,二者皆无才取默认)。
+除零口径(实测):capacity_per_lane=0 时 v0–v3 的 volume/capacity 除零、
+free_flow_speed=0 时 v0–v3 的 delay_index/speed_ratio 除零、lane_count=0 时
+v1–v3 的通行能力除零(有非缺测路段时)——以上三类由 validate_segments 拒绝;
+有效路段 volume 合计为 0 时 v2/v3 在全局流量加权指数处除零
+(pipeline/versions.py 的 _analyze),归管线侧守卫(第 3 轮 H5 须覆盖这一除零点),
+不在摄取侧拒。
 校验失败逐条报出具体字段并以退出码 2 结束;成功退出码 0,同名数据集幂等覆盖。
 写入 source(必填)与 captured_at 溯源字段,经 list_datasets()/api/datasets 透出。
 """
@@ -42,6 +51,7 @@ from harness import storage
 SEGMENT_FIELDS = ("segment_id", "name", "length_km", "lane_count",
                   "capacity_per_lane", "volume", "speed", "free_flow_speed")
 _NUMERIC_FIELDS = SEGMENT_FIELDS[2:]  # 后 6 个是数值字段;其中 volume 允许 null 表缺测
+_POSITIVE_FIELDS = ("capacity_per_lane", "free_flow_speed")  # 为零会让管线除零
 _INT_RE = re.compile(r"^[+-]?\d+$")
 _EXIT_INVALID = 2  # 校验失败退出码(与 argparse 用法错误一致)
 
@@ -71,6 +81,10 @@ def _read_csv(path: Path) -> tuple[list[dict], dict, list[str]]:
         for row_no, row in enumerate(reader, start=2):  # 第 1 行是表头
             if all(not (row.get(c) or "").strip() for c in SEGMENT_FIELDS):
                 continue  # 整行空白,跳过
+            extra = row.get(None)
+            if extra:
+                problems.append(f"CSV 第 {row_no} 行: 比表头多 {len(extra)} 列")
+                continue
             where = f"CSV 第 {row_no} 行: "
             seg: dict = {}
             for col in SEGMENT_FIELDS:
@@ -88,9 +102,9 @@ def _read_csv(path: Path) -> tuple[list[dict], dict, list[str]]:
     return segments, {}, problems
 
 
-def _read_json(path: Path) -> tuple[list, dict, list[str]]:
+def _read_json(path: Path) -> tuple[object, dict, list[str]]:
     """JSON → (segments, meta, problems)。segments 必填(可为 []);meta 三键透传。"""
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict):
         return [], {}, [f"JSON 顶层必须是对象,实际 {type(data).__name__}"]
     problems: list[str] = []
@@ -99,13 +113,22 @@ def _read_json(path: Path) -> tuple[list, dict, list[str]]:
             problems.append(f"JSON 顶层 {key} 必须是字符串,实际 {type(data[key]).__name__}")
     if "segments" not in data:
         problems.append("JSON 顶层缺 segments 键(可为空数组,同 pipeline/data/empty.json)")
-    segments = data.get("segments")
+    segments = data.get("segments", [])
     meta = {k: data[k] for k in ("description", "captured_at", "scenario") if k in data}
-    return (segments if isinstance(segments, list) else []), meta, problems
+    return segments, meta, problems
 
 
 def validate_segments(segments) -> list[str]:
-    """路段 schema 校验:返回问题列表(空列表 = 通过),每条都指到具体字段。"""
+    """路段 schema 校验:返回问题列表(空列表 = 通过),每条都指到具体字段。
+
+    数值须非负且有限,其中 lane_count 为不小于 1 的整数、capacity_per_lane 与
+    free_flow_speed 大于 0(volume 可为 null;volume=0 单值合法、摄取侧不拒)。
+    除零口径(实测):capacity_per_lane=0 时 v0–v3 的 volume/capacity 除零;
+    free_flow_speed=0 时 v0–v3 的 delay_index/speed_ratio 除零;lane_count=0 时
+    v1–v3 的通行能力除零(有非缺测路段时);有效路段 volume 合计为 0 时 v2/v3 在
+    全局流量加权指数处除零(pipeline/versions.py 的 _analyze),该除零点归管线侧
+    守卫(第 3 轮 H5 须覆盖),不在摄取侧拒。
+    """
     if not isinstance(segments, list):
         return [f"segments 必须是数组,实际 {type(segments).__name__}"]
     problems: list[str] = []
@@ -130,11 +153,18 @@ def validate_segments(segments) -> list[str]:
                 if field != "volume":
                     problems.append(f"{where}字段 {field} 不能为 null(只有 volume 允许缺测)")
                 continue
+            if field == "lane_count":
+                if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                    problems.append(
+                        f"{where}字段 lane_count 必须是不小于 1 的整数,实际 {value!r}")
+                continue
             if isinstance(value, bool) or not isinstance(value, (int, float)) \
                     or not math.isfinite(value):
                 problems.append(f"{where}字段 {field} 必须是有限数值,实际 {value!r}")
             elif value < 0:
                 problems.append(f"{where}字段 {field} = {value} 为负值")
+            elif field in _POSITIVE_FIELDS and value == 0:
+                problems.append(f"{where}字段 {field} 必须大于 0,实际 {value!r}")
         seg_id = seg.get("segment_id")
         if isinstance(seg_id, str) and seg_id.strip():
             if seg_id in first_seen:
@@ -163,6 +193,15 @@ def _merge_scenario(args: argparse.Namespace, file_scenario, problems: list[str]
     return None
 
 
+def _valid_captured_at(value: str) -> bool:
+    """只认 YYYY-MM-DD HH:MM:strptime 成功且 strftime 回写后与原值逐字相等。"""
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return False
+    return parsed.strftime("%Y-%m-%d %H:%M") == value
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="把 CSV/JSON 数据集样例写入 pipeline/data/(校验 + 原子写)",
@@ -172,8 +211,8 @@ def _build_parser() -> argparse.ArgumentParser:
                                        "经 storage._safe_name 白名单校验)")
     parser.add_argument("--source", required=True, help="数据来源标注(溯源字段 source,必填)")
     parser.add_argument("--captured-at", dest="captured_at",
-                        help='采集时间,如 "2026-09-05 08:00"(默认当前时间;'
-                             "JSON 内自带 captured_at 时可不传)")
+                        help="采集时间,格式固定为 YYYY-MM-DD HH:MM(如 2026-09-05 08:00);"
+                             "默认当前时间,JSON 内自带同格式 captured_at 时可不传")
     parser.add_argument("--description", help="数据集描述(默认取 JSON 内 description)")
     parser.add_argument("--scenario-tag", dest="scenario_tag",
                         help="情景标签(与 --scenario-insight 成对,CSV 输入用)")
@@ -196,6 +235,9 @@ def main(argv: list[str] | None = None) -> None:
     except OSError as exc:
         print(f"导入失败: {exc}", file=sys.stderr)
         sys.exit(_EXIT_INVALID)
+    except UnicodeDecodeError as exc:
+        print(f"导入失败: {path} 文件不是 UTF-8 编码,请另存后重试({exc})", file=sys.stderr)
+        sys.exit(_EXIT_INVALID)
     except json.JSONDecodeError as exc:
         print(f"导入失败: {path} 不是合法 JSON: {exc}", file=sys.stderr)
         sys.exit(_EXIT_INVALID)
@@ -208,8 +250,19 @@ def main(argv: list[str] | None = None) -> None:
 
     description = args.description if args.description is not None else meta.get("description", "")
     scenario = _merge_scenario(args, meta.get("scenario"), problems)
-    captured_at = args.captured_at or meta.get("captured_at") \
-        or datetime.now().strftime("%Y-%m-%d %H:%M")
+    if args.captured_at is not None:
+        captured_at = args.captured_at
+        captured_at_source = "--captured-at"
+    elif meta.get("captured_at") is not None:
+        captured_at = meta["captured_at"]
+        captured_at_source = "JSON 内 captured_at"
+    else:
+        captured_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+        captured_at_source = None
+    if (captured_at_source is not None and isinstance(captured_at, str)
+            and not _valid_captured_at(captured_at)):
+        problems.append(
+            f"{captured_at_source} 须为 YYYY-MM-DD HH:MM 格式,实际 {captured_at!r}")
     problems += validate_segments(segments)
 
     if problems:

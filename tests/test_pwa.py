@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
+import subprocess
 from pathlib import Path
 
-ASSETS = Path(__file__).resolve().parents[1] / "webapp" / "static" / "assets"
+STATIC = Path(__file__).resolve().parents[1] / "webapp" / "static"
+ASSETS = STATIC / "assets"
 
 
 class TestServiceWorker:
@@ -66,3 +70,128 @@ class TestIconAssets:
 
         corner = Image.open(ASSETS / "icon-maskable-512.png").convert("RGBA").getpixel((0, 0))
         assert corner[3] == 255
+
+
+def _shell_assets() -> list[str]:
+    """从 sw.js 读 SHELL_ASSETS 原文条目(逐字,保留 ?v= 查询串)。"""
+    sw_js = (STATIC / "sw.js").read_text(encoding="utf-8")
+    block = re.search(r"const SHELL_ASSETS\s*=\s*\[(.*?)\];", sw_js, re.S)
+    assert block, "sw.js 缺少 SHELL_ASSETS 数组"
+    return re.findall(r'"([^"]+)"', block.group(1))
+
+
+def _html_static_refs(html: str) -> set[str]:
+    """HTML 里出现的全部 /static 引用(含查询串)。"""
+    return set(re.findall(r"/static/[^\s\"'<>)]+", html))
+
+
+def _css_static_urls(css: str) -> set[str]:
+    """CSS 里 url("/static/…") 形式的背景引用。"""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    urls = re.findall(r"url\(\s*[\"']?(/static/[^\"')\s]+)[\"']?\s*\)", css)
+    return set(urls)
+
+
+def _boot_call_sites() -> list[str]:
+    """webapp/static/*.js 中 boot() 的调用点(排除函数声明与注释;范围写死 webapp/static)。"""
+    sites: list[str] = []
+    for path in sorted(STATIC.glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
+        text = re.sub(r"//[^\n]*", "", text)
+        for lineno, line in enumerate(text.splitlines(), 1):
+            code = re.sub(r"\b(?:async\s+)?function\s+boot\s*\([^)]*\)", "", line)
+            if re.search(r"\bboot\s*\(\s*\)", code):
+                sites.append(f"{path.name}:{lineno}")
+    return sites
+
+
+class TestShellConsistency:
+    """F4/F5:页面、样式与清单引用的 /static 资源须逐字登记在 sw.js 的 SHELL_ASSETS(含 ?v=),
+    导航壳 / 与 /help 也在清单里;脚本按 core→board→manage 加载;webapp/static/*.js 中 boot()
+    只留 1 处调用(防止双启动)。"""
+
+    def test_html_static_refs_are_precached(self):
+        assets = set(_shell_assets())
+        for name in ("index.html", "help.html"):
+            refs = _html_static_refs((STATIC / name).read_text(encoding="utf-8"))
+            assert refs, f"{name} 没有解析到任何 /static 引用"
+            missing = sorted(refs - assets)
+            assert not missing, f"{name} 引用了未预缓存的资源(须与 SHELL_ASSETS 逐字一致): {missing}"
+
+    def test_app_css_background_urls_are_precached(self):
+        assets = set(_shell_assets())
+        urls = _css_static_urls((STATIC / "app.css").read_text(encoding="utf-8"))
+        assert urls, "app.css 没有解析到 url(\"/static/…\") 背景引用"
+        missing = sorted(urls - assets)
+        assert not missing, f"app.css 引用了未预缓存的背景资源: {missing}"
+
+    def test_manifest_icons_and_shortcuts_are_precached(self):
+        assets = set(_shell_assets())
+        manifest = json.loads((STATIC / "manifest.webmanifest").read_text(encoding="utf-8"))
+        refs = {icon["src"] for icon in manifest["icons"]}
+        for shortcut in manifest.get("shortcuts", []):
+            refs.add(shortcut["url"])
+            refs.update(icon["src"] for icon in shortcut.get("icons", []))
+        assert refs, "manifest 没有解析到图标或快捷方式引用"
+        missing = sorted(refs - assets)
+        assert not missing, f"manifest 引用了未预缓存的资源: {missing}"
+
+    def test_navigation_shells_are_precached(self):
+        assets = set(_shell_assets())
+        missing = sorted({"/", "/help"} - assets)
+        assert not missing, f"离线导航回退依赖的壳页面 / 与 /help 不在 SHELL_ASSETS: {missing}"
+
+    def test_script_load_order_is_core_board_manage(self):
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        srcs = re.findall(r'<script[^>]+src="(/static/app-(?:core|board|manage)\.js[^"]*)"', html)
+        order = [re.search(r"app-(core|board|manage)", src).group(1) for src in srcs]
+        assert order == ["core", "board", "manage"], (
+            f"index.html 的三个应用脚本须按 core→board→manage 顺序加载,实际 {srcs}")
+
+    def test_boot_has_single_call_site(self):
+        sites = _boot_call_sites()
+        assert len(sites) == 1, (
+            f"webapp/static/*.js 中 boot() 调用点应恰有 1 处,实际 {len(sites)} 处: {sites}")
+
+
+class TestShowAppTabResume:
+    """showApp 从欢迎页进工作台时,页签恢复链在视图过渡正常收场上;
+    过渡被用户点击其它页签抢先跳过(AbortError)时不得再抢切回 sessionStorage 里的旧页签。"""
+
+    def _run_harness(self) -> dict:
+        node = shutil.which("node")
+        assert node, "需要 Node.js 运行前端回归驱动器(与 scripts/browser_smoke.mjs 同一运行时)"
+        harness = Path(__file__).resolve().parent / "fixtures" / "showapp_vt_harness.mjs"
+        proc = subprocess.run(
+            [node, str(harness), str(STATIC / "app-core.js")],
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        assert proc.returncode == 0, f"前端回归驱动器失败:\n{proc.stderr or proc.stdout}"
+        return json.loads(proc.stdout)
+
+    def test_skipped_view_transition_does_not_steal_tab(self):
+        r = self._run_harness()["skip"]
+        assert r["viewTransitions"][0] == "skipped", f"场景未触发跳过旧过渡: {r}"
+        assert r["immediate"] == ["cases"], (
+            f"过渡被跳过时 showApp 仍抢切页签:switchTab 调用序列 {r['immediate']}")
+        assert r["later"] == ["cases"], f"900ms 兜底迟到又把页签切回去:switchTab 调用序列 {r['later']}"
+        assert r["storedTab"] == "cases", f"最终 sessionStorage.harness_tab={r['storedTab']},应为 cases"
+
+    def test_normal_completion_still_restores_tab(self):
+        r = self._run_harness()["finish"]
+        assert r["immediate"] == ["settings"], f"正常收场后应恢复设置页签: {r}"
+        assert r["later"] == ["settings"], f"恢复后不应重复切页签: {r}"
+        assert r["storedTab"] == "settings"
+
+    def test_browser_smoke_3_15_waits_for_transition_and_reasserts_tab(self):
+        """真实旅程 3.15:点击前先等 3.14 的过渡收场,settle 后再次断言最终停在 Case 管理。"""
+        smoke = (STATIC.parents[1] / "scripts" / "browser_smoke.mjs").read_text(encoding="utf-8")
+        block = smoke[smoke.index('await check("3.15"'):]
+        block = block[:block.index('await gotoTab("settings")')]
+        assert "waitFor(`__smoke.vtInFlight() === 0`" in block, "3.15 缺少等待 3.14 视图过渡收场的 waitFor"
+        click_at = block.index("document.querySelector('.nav-item[data-tab=\"dashboard\"]').click()")
+        wait_at = block.index("waitFor(`__smoke.vtInFlight() === 0`")
+        assert wait_at < click_at, "必须先等过渡收场再同步连点页签"
+        settle_at = block.index("await settle();")
+        assert block.index('activeTab("cases")', settle_at) > settle_at, "settle 后必须再次断言停在 Case 管理页签"
