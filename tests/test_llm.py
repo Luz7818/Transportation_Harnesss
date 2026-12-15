@@ -1,10 +1,14 @@
 """LLM 集成层:Runtime(Mock/缓存/审计)、LLMJudge、双工作流、API 全链路(全程离线 Mock)。"""
 
+import http.client
 import json
+import re
 
 import pytest
+from llm import mocks as llm_mocks
 from llm import runtime as llm_runtime
 from llm import store as llm_store
+from llm import workflows
 from llm.judge import LLMJudge
 from llm.runtime import LLMRuntime, MockLLMRuntime, get_runtime
 from llm.workflows import diagnose_failures, draft_replaycase
@@ -21,6 +25,66 @@ def _isolated_llm(tmp_path, monkeypatch):
     llm_runtime.reset_runtime()
     yield
     llm_runtime.reset_runtime()
+
+
+class _FakeHTTPResp:
+    """假 HTTP 响应:可正常返回字节串,或在 read() 时抛异常。"""
+
+    def __init__(self, body: bytes | None = None, read_exc: Exception | None = None):
+        self._body = body
+        self._read_exc = read_exc
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        if self._read_exc is not None:
+            raise self._read_exc
+        return self._body
+
+
+def _resp_from_body(body) -> _FakeHTTPResp:
+    return _FakeHTTPResp(json.dumps(body).encode("utf-8"))
+
+
+def _enable_real_runtime(monkeypatch) -> None:
+    """在 make_client 夹具就位后切到真实 LLMRuntime,并让重试等待即时返回。"""
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.example.com/v1")
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    llm_runtime.reset_runtime()
+    monkeypatch.setattr(llm_runtime.time, "sleep", lambda _seconds: None)
+
+
+def _patch_workflow_runtime(monkeypatch, *, analyze=None, review=None):
+    """替身 runtime:只替换指定 purpose 的返回,其余交给 MockLLMRuntime。"""
+    calls = []
+
+    class ScriptedRuntime(MockLLMRuntime):
+        def complete_json(self, *, purpose, system, user,
+                          max_chars=llm_runtime.MAX_PROMPT_CHARS):
+            calls.append((purpose, user))
+            if purpose == "diagnose-analyze" and analyze is not None:
+                return analyze(user) if callable(analyze) else analyze
+            if purpose == "diagnose-review" and review is not None:
+                return review(user) if callable(review) else review
+            return super().complete_json(purpose=purpose, system=system, user=user,
+                                         max_chars=max_chars)
+
+    monkeypatch.setattr(workflows, "get_runtime", lambda: ScriptedRuntime())
+    return calls
+
+
+MALFORMED_CHAT_BODIES = [
+    {"choices": [], "usage": {}},
+    {"choices": [{"message": {"content": None}}], "usage": {}},
+    [],
+    {},
+    {"choices": [{"message": {}}], "usage": {}},
+]
 
 
 class TestRuntime:
@@ -63,6 +127,13 @@ class TestRuntime:
         assert llm_runtime._parse_json_content('{"a": 2}') == {"a": 2}
         with pytest.raises(llm_runtime.LLMError):
             llm_runtime._parse_json_content("不是 JSON")
+
+    def test_cached_non_dict_raises_llm_error(self, monkeypatch):
+        cfg = llm_runtime.LLMConfig(base_url="https://x/v1", api_key="k", model="m")
+        runtime = llm_runtime.LLMRuntime(cfg)
+        monkeypatch.setattr(llm_store, "cache_get", lambda _key: [])
+        with pytest.raises(llm_runtime.LLMError):
+            runtime.complete_json(purpose="judge", system="s", user="u")
 
 
 class TestLLMJudge:
@@ -167,7 +238,8 @@ class TestDiagnoseWorkflow:
         from llm import workflows
 
         class FakeRuntime(MockLLMRuntime):
-            def complete_json(self, *, purpose, system, user, max_chars=6000):
+            def complete_json(self, *, purpose, system, user,
+                              max_chars=llm_runtime.MAX_PROMPT_CHARS):
                 if purpose == "diagnose-review":
                     return {"items": [{"label": "阈值错误", "root_cause": "r",
                                        "suggestions": ["s"], "affected_cases": ["rc-9999"]}],
@@ -299,3 +371,341 @@ def test_extra_body_can_disable_response_format():
         llm_runtime.urllib.request.urlopen = real_urlopen
     assert "response_format" not in captured["body"]          # null → 键整体移除
     assert captured["body"]["enable_thinking"] is False       # 其余参数照常透传
+
+
+def test_max_prompt_chars_constant_is_single_source():
+    import inspect
+
+    assert llm_runtime.MAX_PROMPT_CHARS == 6000
+    assert (inspect.signature(LLMRuntime.complete_json)
+            .parameters["max_chars"].default == llm_runtime.MAX_PROMPT_CHARS)
+    assert (inspect.signature(MockLLMRuntime.complete_json)
+            .parameters["max_chars"].default == llm_runtime.MAX_PROMPT_CHARS)
+
+
+class TestMockRenderRobustness:
+    def test_rejects_malformed_sections(self):
+        with pytest.raises(llm_runtime.LLMError):
+            llm_mocks.render("diagnose-analyze", "[失败清单]\n不是 JSON")
+        with pytest.raises(llm_runtime.LLMError):
+            llm_mocks.render("diagnose-analyze", '[失败清单]\n{"a": 1}')
+        with pytest.raises(llm_runtime.LLMError):
+            llm_mocks.render("diagnose-review", "[分析结果]\n不是 JSON")
+        with pytest.raises(llm_runtime.LLMError):
+            llm_mocks.render("diagnose-review", "[分析结果]\n[]")
+
+    def test_empty_sections_render_empty_values(self):
+        assert llm_mocks.render("diagnose-analyze", "[失败清单]\n") == {"items": []}
+        review = llm_mocks.render("diagnose-review", "[分析结果]\n")
+        assert review["items"] == [] and review["reviewer_notes"]
+
+    def test_parses_closed_truncated_and_plain_sections(self):
+        rows = [{"case_id": f"rc-{i:04d}", "label": f"标签{i}", "title": "t", "detail": "d"}
+                for i in range(3)]
+        raw_rows = json.dumps(rows, ensure_ascii=False)
+        closed = "[失败清单]\n" + raw_rows + "\n[-失败清单]\n[截断] 仅列出前 3/9 条"
+        assert len(llm_mocks.render("diagnose-analyze", closed)["items"]) == 3
+        plain = "[失败清单]\n" + raw_rows
+        assert len(llm_mocks.render("diagnose-analyze", plain)["items"]) == 3
+
+        items = [{"label": f"标签{i}", "root_cause": "r", "suggestions": ["s"],
+                  "affected_cases": []} for i in range(3)]
+        raw_obj = json.dumps({"items": items}, ensure_ascii=False)
+        for user in ("[分析结果]\n" + raw_obj + "\n[-分析结果]\n[截断] 仅列出前 3/9 条",
+                     "[分析结果]\n" + raw_obj):
+            out = llm_mocks.render("diagnose-review", user)
+            assert out["items"] == items and out["reviewer_notes"]
+
+
+class TestLLMOutputRobustness:
+    DRAFT_BODY = {"complaint": "用户点踩:学府路 V/C 0.91 被误判为缓行,应为拥堵",
+                  "dataset_name": "base", "segment_id": "S-02"}
+    DIAG_BODY = {"version": "v0", "evalset": "evalset_v1"}
+
+    def _seed_bulk_evalset(self, hermetic_storage, count: int) -> str:
+        template = {
+            "case_id": "bulk-0000",
+            "title": "学府路(V/C 0.91)被按车速误判为「严重拥堵」的批量复现用例",
+            "label": "阈值错误",
+            "dataset_name": "base",
+            "checks": [
+                {"type": "classify", "segment": "S-02", "field": None,
+                 "expected": "拥堵", "tol": 0.01, "keywords": []},
+                {"type": "metric", "segment": "S-02", "field": "saturation",
+                 "expected": 0.91, "tol": 0.01, "keywords": []},
+            ],
+            "source": "线上点踩",
+            "created_at": "2026-08-31T00:39:00",
+            "notes": "批量失败用例",
+        }
+        case_dir = hermetic_storage["cases"] / "阈值错误"
+        case_dir.mkdir(parents=True, exist_ok=True)
+        case_ids = []
+        for i in range(count):
+            cid = f"bulk-{i:04d}"
+            case_ids.append(cid)
+            payload = dict(template, case_id=cid,
+                           title=f"{template['title']} #{i:04d}")
+            (case_dir / f"{cid}.json").write_text(
+                json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        name = f"evalset_bulk_{count}"
+        manifest = {"evalset_id": name, "description": "批量失败", "created_at": "2026-08-31",
+                    "case_ids": case_ids}
+        (hermetic_storage["evalsets"] / f"{name}.json").write_text(
+            json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        return name
+
+    def test_malformed_http_outputs_return_502(self, authed_client, hermetic_storage,
+                                               monkeypatch):
+        _enable_real_runtime(monkeypatch)
+        for body in MALFORMED_CHAT_BODIES:
+            def fake_urlopen(_req, timeout=None, _body=body):
+                return _resp_from_body(_body)
+
+            monkeypatch.setattr(llm_runtime.urllib.request, "urlopen", fake_urlopen)
+            resp = authed_client.post("/api/llm/drafts", json=self.DRAFT_BODY)
+            assert resp.status_code == 502, (body, resp.text)
+            resp = authed_client.post("/api/llm/diagnose", json=self.DIAG_BODY)
+            assert resp.status_code == 502, (body, resp.text)
+
+    def test_http_exceptions_return_502(self, authed_client, hermetic_storage, monkeypatch):
+        _enable_real_runtime(monkeypatch)
+
+        def bad_status(_req, timeout=None):
+            raise http.client.BadStatusLine("bad status")
+
+        def incomplete_read(_req, timeout=None):
+            return _FakeHTTPResp(read_exc=http.client.IncompleteRead(b"partial"))
+
+        for fake_urlopen in (bad_status, incomplete_read):
+            monkeypatch.setattr(llm_runtime.urllib.request, "urlopen", fake_urlopen)
+            resp = authed_client.post("/api/llm/drafts", json=self.DRAFT_BODY)
+            assert resp.status_code == 502, resp.text
+
+    def test_retry_once_after_invalid_json(self, authed_client, hermetic_storage, monkeypatch):
+        _enable_real_runtime(monkeypatch)
+        valid_content = json.dumps({"title": "重试成功", "label": "阈值错误",
+                                    "expected_level": "拥堵", "expected_saturation": 0.91,
+                                    "rationale": "r"}, ensure_ascii=False)
+        responses = [
+            {"choices": [{"message": {"content": "不是 JSON"}}], "usage": {}},
+            {"choices": [{"message": {"content": valid_content}}], "usage": {}},
+        ]
+        calls = []
+
+        def fake_urlopen(_req, timeout=None):
+            calls.append(1)
+            return _resp_from_body(responses[len(calls) - 1])
+
+        monkeypatch.setattr(llm_runtime.urllib.request, "urlopen", fake_urlopen)
+        resp = authed_client.post("/api/llm/drafts", json=self.DRAFT_BODY)
+        assert resp.status_code == 200, resp.text
+        assert len(calls) == 2
+        assert resp.json()["expected_saturation"] == 0.91
+
+    def test_diagnose_null_items_return_502(self, authed_client, hermetic_storage, monkeypatch):
+        _patch_workflow_runtime(monkeypatch, analyze={"items": None})
+        resp = authed_client.post("/api/llm/diagnose", json=self.DIAG_BODY)
+        assert resp.status_code == 502, resp.text
+
+        _patch_workflow_runtime(monkeypatch, review={"items": None})
+        resp = authed_client.post("/api/llm/diagnose", json=self.DIAG_BODY)
+        assert resp.status_code == 502, resp.text
+
+    def test_diagnose_review_missing_items_falls_back(self, authed_client, hermetic_storage,
+                                                      monkeypatch):
+        valid = {"label": "阈值错误", "root_cause": "r", "suggestions": ["s"],
+                 "affected_cases": ["rc-0001"]}
+        _patch_workflow_runtime(monkeypatch, analyze={"items": [valid]},
+                                review={"reviewer_notes": "n"})
+        resp = authed_client.post("/api/llm/diagnose", json=self.DIAG_BODY)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert [it["label"] for it in body["items"]] == ["阈值错误"]
+        assert body["reviewer_notes"] == "n"
+
+    def test_diagnose_items_list_skips_bad_elements(self, authed_client, hermetic_storage,
+                                                    monkeypatch):
+        valid = {"label": "阈值错误", "root_cause": "r", "suggestions": ["s"],
+                 "affected_cases": ["rc-0001"]}
+        _patch_workflow_runtime(monkeypatch,
+                                review={"items": [valid, "oops", None],
+                                        "reviewer_notes": None})
+        resp = authed_client.post("/api/llm/diagnose", json=self.DIAG_BODY)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert [it["label"] for it in body["items"]] == ["阈值错误"]
+        assert body["reviewer_notes"] == ""
+
+    def test_diagnose_normalizes_malformed_fields(self, authed_client, hermetic_storage,
+                                                  monkeypatch):
+        review_items = [
+            {"label": "阈值错误", "root_cause": None, "suggestions": None,
+             "affected_cases": [{"bad": 1}]},
+            {"label": "健壮性", "root_cause": 123, "suggestions": "不是列表",
+             "affected_cases": "rc-0006"},
+            {"root_cause": "缺标签"},
+        ]
+        _patch_workflow_runtime(monkeypatch,
+                                review={"items": review_items, "reviewer_notes": None})
+        resp = authed_client.post("/api/llm/diagnose", json=self.DIAG_BODY)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert {it["label"] for it in body["items"]} == {"阈值错误", "健壮性"}
+        assert all(it["root_cause"] == "" for it in body["items"])
+        assert all(it["suggestions"] == [] for it in body["items"])
+        assert all(it["affected_cases"] for it in body["items"])
+        assert body["reviewer_notes"] == ""
+
+    def test_diagnose_unreviewed_tail_is_governed(self, authed_client, hermetic_storage,
+                                                  monkeypatch):
+        first = {"label": "阈值错误", "root_cause": "a" * 4500,
+                 "suggestions": ["s"], "affected_cases": ["rc-0001"]}
+        tail = {"label": "健壮性", "root_cause": "b" * 2000,
+                "suggestions": ["s"], "affected_cases": ["rc-9999"]}
+        _patch_workflow_runtime(monkeypatch, analyze={"items": [first, tail, "oops"]},
+                                review={"items": [], "reviewer_notes": "n"})
+        resp = authed_client.post("/api/llm/diagnose", json=self.DIAG_BODY)
+        assert resp.status_code == 200, resp.text
+        items = resp.json()["items"]
+        assert [it["label"] for it in items] == ["健壮性"]
+        assert "rc-9999" not in items[0]["affected_cases"]
+        assert items[0]["affected_cases"]
+
+    def test_non_dict_runtime_output_returns_502(self, authed_client, hermetic_storage,
+                                                 monkeypatch):
+        class ListRuntime(MockLLMRuntime):
+            def complete_json(self, **kwargs):
+                return []
+
+        monkeypatch.setattr(workflows, "get_runtime", lambda: ListRuntime())
+        assert authed_client.post("/api/llm/drafts",
+                                  json=self.DRAFT_BODY).status_code == 502
+        assert authed_client.post("/api/llm/diagnose",
+                                  json=self.DIAG_BODY).status_code == 502
+        _patch_workflow_runtime(monkeypatch, analyze={"items": []}, review=[])
+        assert authed_client.post("/api/llm/diagnose",
+                                  json=self.DIAG_BODY).status_code == 502
+
+    def test_draft_saturation_and_text_fields_governance(self, authed_client, hermetic_storage,
+                                                         monkeypatch):
+        holder = {}
+
+        class DraftRuntime(MockLLMRuntime):
+            def complete_json(self, *, purpose, system, user,
+                              max_chars=llm_runtime.MAX_PROMPT_CHARS):
+                return dict(holder["payload"])
+
+        monkeypatch.setattr(workflows, "get_runtime", lambda: DraftRuntime())
+        base = {"title": "标题", "label": "阈值错误", "expected_level": "拥堵",
+                "expected_saturation": 0.9, "rationale": "r"}
+        for bad in ("[1]", [1], "高", "", {"v": 1}, 10**400, True, float("nan"), 4, -1):
+            holder["payload"] = dict(base, expected_saturation=bad)
+            resp = authed_client.post("/api/llm/drafts", json=self.DRAFT_BODY)
+            assert resp.status_code == 200, (bad, resp.text)
+            body = resp.json()
+            assert body["expected_saturation"] is None, bad
+            assert llm_store.load_draft(body["draft_id"])["expected_saturation"] is None
+
+        holder["payload"] = dict(base, expected_saturation="0.91")
+        resp = authed_client.post("/api/llm/drafts", json=self.DRAFT_BODY)
+        assert resp.json()["expected_saturation"] == 0.91
+        holder["payload"] = dict(base, expected_saturation=1)
+        resp = authed_client.post("/api/llm/drafts", json=self.DRAFT_BODY)
+        assert resp.json()["expected_saturation"] == 1.0
+
+        holder["payload"] = dict(base, title=None)
+        resp = authed_client.post("/api/llm/drafts", json=self.DRAFT_BODY)
+        assert resp.status_code == 400, resp.text
+        assert "标题" in resp.json().get("detail", "")
+
+        holder["payload"] = dict(base, title="标题", label=None, rationale=None)
+        resp = authed_client.post("/api/llm/drafts", json=self.DRAFT_BODY)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["label"] == "未分类"
+        assert resp.json()["rationale"] == ""
+
+    def test_mock_draft_tolerates_bad_vc_numbers(self, authed_client, hermetic_storage):
+        for complaint in ("用户点踩:V/C . 判错了", "用户点踩:V/C 0.9.1 判错了"):
+            resp = authed_client.post("/api/llm/drafts", json={
+                "complaint": complaint, "dataset_name": "base", "segment_id": "S-02"})
+            assert resp.status_code == 200, (complaint, resp.text)
+            assert resp.json()["expected_saturation"] is None
+
+    def test_diagnose_budgets_failure_list_by_record(self, authed_client, hermetic_storage,
+                                                     monkeypatch, capsys):
+        evalset = self._seed_bulk_evalset(hermetic_storage, 80)
+        captured = {}
+
+        class SpyRuntime(MockLLMRuntime):
+            def complete_json(self, *, purpose, system, user,
+                              max_chars=llm_runtime.MAX_PROMPT_CHARS):
+                if purpose == "diagnose-analyze":
+                    captured["prompt"] = user
+                return super().complete_json(purpose=purpose, system=system, user=user,
+                                             max_chars=max_chars)
+
+        monkeypatch.setattr(workflows, "get_runtime", lambda: SpyRuntime())
+        resp = authed_client.post("/api/llm/diagnose",
+                                  json={"version": "v0", "evalset": evalset})
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["meta"]["failure_count"] == 80
+        assert body["items"]
+        prompt = captured["prompt"]
+        assert len(prompt) <= llm_runtime.MAX_PROMPT_CHARS
+        assert "\n[-失败清单]\n" in prompt
+        marker = re.search(r"仅列出前 (\d+)/80 条", prompt)
+        assert marker and 0 < int(marker.group(1)) < 80
+        out = capsys.readouterr().out
+        assert len([line for line in out.splitlines() if "仅列出前" in line]) == 1
+
+    def test_diagnose_budgets_review_prompt_as_items_object(self, authed_client,
+                                                            hermetic_storage, monkeypatch):
+        captured = {}
+        items = [{"label": "阈值错误", "root_cause": "根因" * 30,
+                  "suggestions": ["建议"], "affected_cases": ["rc-0001"]}
+                 for _ in range(60)]
+
+        class SpyRuntime(MockLLMRuntime):
+            def complete_json(self, *, purpose, system, user,
+                              max_chars=llm_runtime.MAX_PROMPT_CHARS):
+                if purpose == "diagnose-analyze":
+                    return {"items": items}
+                if purpose == "diagnose-review":
+                    captured["prompt"] = user
+                return super().complete_json(purpose=purpose, system=system, user=user,
+                                             max_chars=max_chars)
+
+        monkeypatch.setattr(workflows, "get_runtime", lambda: SpyRuntime())
+        resp = authed_client.post("/api/llm/diagnose", json=self.DIAG_BODY)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["items"]
+        prompt = captured["prompt"]
+        assert len(prompt) <= llm_runtime.MAX_PROMPT_CHARS
+        assert "\n[-分析结果]\n" in prompt
+        assert re.search(r"仅列出前 \d+/60 条", prompt)
+        section = llm_mocks._section(prompt, "分析结果")
+        payload = json.loads(section)
+        assert isinstance(payload, dict) and set(payload) == {"items"}
+        assert 0 < len(payload["items"]) < 60
+
+    def test_diagnose_raises_on_unfittable_analysis_item(self, authed_client, hermetic_storage,
+                                                         monkeypatch):
+        huge = {"label": "阈值错误", "root_cause": "x" * 7000,
+                "suggestions": [], "affected_cases": ["rc-0001"]}
+        calls = []
+
+        class SpyRuntime(MockLLMRuntime):
+            def complete_json(self, *, purpose, system, user,
+                              max_chars=llm_runtime.MAX_PROMPT_CHARS):
+                calls.append(purpose)
+                if purpose == "diagnose-analyze":
+                    return {"items": [huge]}
+                return super().complete_json(purpose=purpose, system=system, user=user,
+                                             max_chars=max_chars)
+
+        monkeypatch.setattr(workflows, "get_runtime", lambda: SpyRuntime())
+        resp = authed_client.post("/api/llm/diagnose", json=self.DIAG_BODY)
+        assert resp.status_code == 502, resp.text
+        assert "diagnose-review" not in calls

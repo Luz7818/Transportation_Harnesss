@@ -7,10 +7,6 @@ html[data-theme="dark"] select {
 html[data-theme="dark"] .hint { color: var(--t2); }
 html[data-theme="dark"] .hint.ok { color: #6ee7b7; }
 html[data-theme="dark"] .hint.warn { color: #fca5a5; }
-html[data-theme="dark"] .lv-a, html[data-theme="dark"] .lv-b, html[data-theme="dark"] .lv-c,
-html[data-theme="dark"] .lv-d, html[data-theme="dark"] .lv-e {
-  filter: saturate(.85) brightness(1.05);
-}
 /* 主题切换过渡:常用元素常驻轻过渡 */
 body, .card, .topbar, .kpi, .modal, .chip, th, td, .traj-chip, .round, .bar {
   transition: background-color var(--dur-2) ease, border-color var(--dur-2) ease, color var(--dur-2) ease;
@@ -31,7 +27,15 @@ html[data-theme="dark"] body { background: var(--bg) url("/static/assets/texture
 .num { font-variant-numeric: var(--tnum); }
 .ico-svg { display: block; flex: none; }
 button { font: inherit; }
-:focus-visible { outline: none; box-shadow: var(--ring); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sidebar :focus-visible { outline-color: var(--focus-side); }
+/* 跳到主内容:常驻 DOM 默认移出视口,键盘聚焦时回到左上可见位置;z-index 31 高于面板拖拽柄(30) */
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 31; padding: 8px 14px; border-radius: 8px;
+             background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 600;
+             text-decoration: none; transform: translateY(-200%);
+             transition: transform var(--dur-1) var(--ease-out); }
+.skip-link:focus-visible { transform: translateY(0); outline-color: var(--focus-side); }
+main:focus { outline: none; }
 
 /* ================= 滚动条 ================= */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -316,7 +320,8 @@ input, select, textarea { width: 100%; height: 38px; padding: 0 12px; border: 1p
 textarea { height: auto; padding: 9px 12px; }
 input, select { text-overflow: ellipsis; }
 input::placeholder, textarea::placeholder { text-overflow: ellipsis; }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
+::placeholder { color: var(--t4); opacity: 1; }
+input:focus, select:focus, textarea:focus { border-color: var(--primary); }
 input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; }
 select { appearance: none; padding-right: 32px; cursor: pointer;
          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2369758c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -522,11 +527,11 @@ details.changes li { margin-bottom: 3px; }
 .lv { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px 2px 8px;
       font-size: 12px; font-weight: 600; white-space: nowrap; }
 .lv i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.lv-a { background: #e7f6ef; color: #067647; } .lv-a i { background: #12b76a; }
-.lv-b { background: #f2fbe8; color: #55750c; } .lv-b i { background: #84cc16; }
-.lv-c { background: #fef4e6; color: #b54708; } .lv-c i { background: #f79009; }
-.lv-d { background: #fff1e6; color: #c2410c; } .lv-d i { background: #fb8c3c; }
-.lv-e { background: #feecea; color: #b42318; } .lv-e i { background: #f04438; }
+.lv-a { background: var(--lv-a-bg); color: var(--lv-a-fg); } .lv-a i { background: var(--lv-a-dot); }
+.lv-b { background: var(--lv-b-bg); color: var(--lv-b-fg); } .lv-b i { background: var(--lv-b-dot); }
+.lv-c { background: var(--lv-c-bg); color: var(--lv-c-fg); } .lv-c i { background: var(--lv-c-dot); }
+.lv-d { background: var(--lv-d-bg); color: var(--lv-d-fg); } .lv-d i { background: var(--lv-d-dot); }
+.lv-e { background: var(--lv-e-bg); color: var(--lv-e-fg); } .lv-e i { background: var(--lv-e-dot); }
 .lv-x { background: var(--chip-bg); color: var(--t3); } .lv-x i { background: var(--t4); }
 
 .pill { display: inline-flex; align-items: center; gap: 4px; padding: 1.5px 9px; border-radius: 999px;
@@ -541,6 +546,8 @@ details.changes li { margin-bottom: 3px; }
 .chip2.good { background: var(--ok-soft); color: var(--ok); }
 .chip2.warn { background: var(--bad-soft); color: var(--bad); }
 .chip2.plain { background: var(--chip-bg); color: var(--t2); }
+.chip2.click:not(.plain) { background: var(--primary-soft); color: var(--primary-h);
+                           box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent); }
 /* 可点击 chip 同 .btn 的弹簧方案:松开回弹、按压收敛(见 .btn:active 注释) */
 .chip2.click { cursor: pointer; transition: filter var(--dur-1), transform var(--dur-1) var(--ease-spring); }
 .chip2.click:active { transition-timing-function: var(--ease-out); transform: scale(.96); }
@@ -749,6 +756,7 @@ th.col-sel, td.col-sel { width: 34px; text-align: center; }
 .cmdk input { width: 100%; height: 48px; border: 0; border-bottom: 1px solid var(--line);
               border-radius: 0; font-size: 14.5px; padding: 0 16px; background: transparent; }
 .cmdk input:focus { box-shadow: none; border-bottom-color: var(--line); }
+.cmdk input:focus-visible { outline-offset: -4px; }
 .cmdk-list { max-height: 46vh; overflow-y: auto; padding: 6px; }
 .cmdk-item { display: flex; align-items: center; gap: 11px; padding: 9px 11px; border-radius: 10px;
              cursor: pointer; color: var(--t2); font-size: 13.5px; transition: background var(--dur-1); }
@@ -801,7 +809,6 @@ th.col-sel, td.col-sel { width: 34px; text-align: center; }
   --hv-yes: #b9e8d2; --hv-no: #74829e; --hv-ok-ico: #34d399; --hv-bad-ico: #f87171;
   --hv-btn-primary: #818cf8; --hv-btn-text: #0d1117;
   --hv-btn-shadow: 0 6px 18px -4px rgba(99,102,241,.55);
-  --hv-focus-ring: 0 0 0 3px rgba(103,232,249,.13);
   --hv-card-shadow: 0 30px 90px rgba(0,0,0,.55);
   background: #0a0d18 url("/static/assets/hero-bg.svg?v=6") center / cover no-repeat;
   color: var(--hv-text);
@@ -820,7 +827,6 @@ th.col-sel, td.col-sel { width: 34px; text-align: center; }
   --hv-yes: #067647; --hv-no: #8b95a9; --hv-ok-ico: #059669; --hv-bad-ico: #dc2626;
   --hv-btn-primary: #4f46e5; --hv-btn-text: #ffffff;
   --hv-btn-shadow: 0 6px 18px -4px rgba(79,70,229,.45);
-  --hv-focus-ring: 0 0 0 3px rgba(79,70,229,.15);
   --hv-card-shadow: 0 30px 90px rgba(15,23,42,.18);
   background: #eef0f9 url("/static/assets/hero-bg-light.svg?v=6") center / cover no-repeat;
   color: var(--hv-text);
@@ -938,7 +944,7 @@ th.col-sel, td.col-sel { width: 34px; text-align: center; }
 .login-card .muted { color: var(--hv-faint); }
 .login-card label { color: var(--hv-sub); }
 .login-card input { background: var(--hv-ghost-bg); border-color: var(--hv-ghost-line); color: var(--hv-text); height: 41px; }
-.login-card input:focus { border-color: var(--hv-grad-b); box-shadow: var(--hv-focus-ring); }
+.login-card input:focus { border-color: var(--hv-grad-b); }
 .login-card .btn { width: 100%; height: 42px; margin-top: 18px; }
 .login-foot { text-align: center; margin-top: 16px; }
 .login-foot .linklike { color: var(--hv-faint); }
@@ -1419,7 +1425,7 @@ html[data-theme="dark"] .click-node .cn-ring {
   .nav-scroll { flex: none; }
   .nav-scroll { display: flex; overflow-x: auto; padding: 10px; align-items: center; }
   .nav-label { display: none; }
-  .nav-item { white-space: nowrap; width: auto; margin-bottom: 0; }
+  .nav-item { white-space: nowrap; width: auto; margin-bottom: 0; flex: none; min-height: 44px; }
   .nav-item.active::before { display: none; }
   /* 底栏改为横向紧凑条:状态/版本/LLM 模式/主题切换/账号 全部保留可达 */
   .side-foot { display: flex; flex-direction: row; align-items: center; gap: 14px;
@@ -1442,6 +1448,8 @@ html[data-theme="dark"] .click-node .cn-ring {
   /* 手机 / 窄平板:外壳纵向堆叠、主区只留 16px 内边距,≤1200px 那档的 fixed 导轨会直接压在内容上
      (Case 列表首行的复选框)。「智能助手」入口就在上方导航条里(#nav-assistant),导轨不再显示 */
   #ai-rail { display: none; }
+  /* 窄屏任务区默认收起:与桌面档 width: 0 同语义,纵向堆叠下直接让出整块高度 */
+  #app.has-task.task-collapsed .taskpanel { display: none; }
 }
 @media (max-width: 640px) {
   .topbar { padding-top: 11px; padding-bottom: 11px; }
@@ -1449,6 +1457,11 @@ html[data-theme="dark"] .click-node .cn-ring {
   .chipbar { display: none; }
   .kpi .k-value { font-size: 23px; }
   .topbar h2 { font-size: 15.5px; }
+  /* 手机外壳压缩:品牌只留主标题、导航与脚部收紧,首屏还给标题 → KPI → 入口磁贴 */
+  .sidebar .brand { padding: 10px 12px; }
+  .brand .bt span { display: none; }
+  .nav-scroll { padding: 6px 10px; }
+  .side-foot { padding: 8px 12px; gap: 8px 14px; }
 }
 .modal { width: min(400px, calc(100vw - 32px)); }
 @media (hover: hover) and (pointer: fine) {

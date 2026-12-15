@@ -94,6 +94,7 @@ npx cloudflared tunnel --url http://127.0.0.1:8765      # Cloudflare 免费临�
 ```bash
 # 1. 上传代码到服务器(或 git clone),然后在项目根目录:
 echo "AUTH_TOKEN=你的强随机串" > .env            # 完整模板见 .env.example(全部为占位符)
+mkdir -p drafts llm_cache && sudo chown -R 1000:1000 cases evalsets reports pipeline/data drafts llm_cache  # Linux 宿主机:UID 1000 容器可写数据卷(已存在时幂等)
 docker compose up -d --build          # 服务对外监听 8765(建议改为仅 127.0.0.1,见下)
 
 # 2. Nginx 反向代理 + 证书(certbot 自动签发续期)
@@ -142,9 +143,10 @@ WantedBy=multi-user.target
 + 本文档 + scripts/(probe/backup 零依赖脚本) + `deploy-guide.md`(部署说明);打包机有网络/镜像缓存时
 还会内含 `docker save` 的镜像 tar(目标机 `docker load` 免网络,否则在线构建)。
 
-目标机解压后按包内 `deploy-guide.md`(部署说明)三步走:`cp .env.example .env` 填凭据 →
-`docker compose up -d --build`(含 tar 则 `docker load`,按包内 deploy-guide 第 1 节
-对号镜像标签后 `up -d`——compose 标签未随版本升位属 TH4-3)→ probe 验收;
+目标机解压后按包内 `deploy-guide.md`(部署说明)走:`cp .env.example .env` 填凭据 →
+`mkdir -p drafts llm_cache && sudo chown -R 1000:1000 cases evalsets reports pipeline/data drafts llm_cache`
+(Linux 宿主机,已存在时幂等)→ 含 tar 则 `docker load` 新镜像后 `docker compose up -d`,
+不含 tar 则 `docker compose up -d --build` → probe 验收;
 本文件其余章节(凭据语义/反代/备份/监控)对交付包同样适用。
 
 ## 路线 C:免费托管平台(Render / Fly.io)

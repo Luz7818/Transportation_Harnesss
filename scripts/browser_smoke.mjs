@@ -789,6 +789,23 @@ async function journey1() {
     expectEq(active, "login-user", "自动聚焦的输入框");
     return "#login-user 获得焦点";
   });
+  await check("1.8", "登录页键盘 Tab:焦点移到密码框并显示 2px 实色 outline", async () => {
+    await evaluate('document.querySelector("#login-user").focus()');
+    expectEq(await evaluate("document.activeElement && document.activeElement.id"), "login-user", "主动聚焦后的 activeElement");
+    const key = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
+    await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+    const st = await evaluate(`(() => {
+      const el = document.activeElement;
+      if (!el) return { id: null };
+      const cs = getComputedStyle(el);
+      return { id: el.id, outlineStyle: cs.outlineStyle, outlineWidth: cs.outlineWidth, outlineColor: cs.outlineColor };
+    })()`);
+    expectEq(st.id, "login-pass", "Tab 后的 activeElement");
+    expectEq(st.outlineStyle, "solid", "#login-pass 的 outline-style");
+    expectEq(st.outlineWidth, "2px", "#login-pass 的 outline-width");
+    return `#login-user → Tab → #login-pass;outline ${st.outlineWidth} ${st.outlineStyle} ${st.outlineColor}`;
+  });
 }
 
 async function journey2() {
@@ -859,6 +876,14 @@ async function journey3() {
       return "有且只有当前视图的导航项带 active";
     });
   }
+  await check("3.10b", "对比页空态行动入口:点「去评测看板发起评测」切到评测看板并渲染 KPI", async () => {
+    await gotoTab("compare");   // journey5 尚未跑评测、reports/ 为空的隔离环境:必为空态
+    await waitFor(`${shown("#cmp-empty-go")}`, "对比页空态按钮「去评测看板发起评测」可见");
+    await click("#cmp-empty-go", "「去评测看板发起评测」按钮");
+    await waitFor(`${activeTab("dashboard")} && ${shown("#tab-dashboard .kpis .kpi")}`, "切到评测看板并渲染 KPI");
+    await gotoTab("settings");   // 复位:3.13/3.14 离开前页签仍是设置
+    return "空态按钮 → 评测看板 KPI 可见;已复位到设置";
+  });
   await check("3.11", "切换全部视图:全程无控制台错误与未捕获异常", async () => {
     expectNoProblems("console", s, "切换视图");
     expectNoProblems("exception", s, "切换视图");
@@ -915,6 +940,31 @@ async function journey4() {
     const chip = await evaluate("__smoke.text(\"#ai-mode-chip\")");
     if (chip !== "离线 Mock") throw new Error(`LLM 没有走离线 Mock(#ai-mode-chip = ${JSON.stringify(chip)}):检查服务子进程是否被带入了 LLM 变量`);
     return `面板展开,${await evaluate("__smoke.count(\"#aipanel .ai-sec\")")} 个分区已渲染,模式「${chip}」`;
+  });
+  await check("4.2c", "AI 面板主操作收敛:「生成草稿」「生成诊断」为次按钮且面板内无主按钮", async () => {
+    await ensureAi(true);   // 不假设上一步留下的面板状态,先确保展开
+    expectEq(await evaluate("document.querySelectorAll(\"#asst-editor .btn\").length"), 0,
+      "#asst-editor .btn 数量(应为 0,无草稿编辑卡)");
+    await waitFor(`(() => {
+      const btns = [...document.querySelectorAll("#aipanel .btn")];
+      return ["生成草稿", "生成诊断"].every(label => btns.some(b => (b.textContent || "").includes(label) && __smoke.shownEl(b)));
+    })()`, "AI 面板「生成草稿」「生成诊断」按钮可见");
+    const st = await evaluate(`(() => {
+      const btns = [...document.querySelectorAll("#aipanel .btn")];
+      const byLabel = label => btns.find(b => (b.textContent || "").includes(label));
+      const hasSecondary = el => !!el && String(el.className || "").split(" ").includes("secondary");
+      const draft = byLabel("生成草稿"), diag = byLabel("生成诊断");
+      return {
+        draft: draft ? String(draft.className || "") : null, draftSecondary: hasSecondary(draft),
+        diag: diag ? String(diag.className || "") : null, diagSecondary: hasSecondary(diag),
+        nonSecondary: document.querySelectorAll("#aipanel .btn:not(.secondary)").length,
+      };
+    })()`);
+    if (!st.draft || !st.diag) throw new Error(`AI 面板缺少「生成草稿」或「生成诊断」按钮:${JSON.stringify(st)}`);
+    if (!st.draftSecondary) throw new Error(`「生成草稿」按钮应为次按钮(className 含 secondary):${JSON.stringify(st.draft)}`);
+    if (!st.diagSecondary) throw new Error(`「生成诊断」按钮应为次按钮(className 含 secondary):${JSON.stringify(st.diag)}`);
+    expectEq(st.nonSecondary, 0, "#aipanel .btn:not(.secondary) 数量(面板内不应有主按钮)");
+    return `#asst-editor 无草稿卡;「生成草稿」「生成诊断」均为次按钮;面板内主按钮数为 0`;
   });
   await check("4.3", "AI 抽屉面板收起(点面板内关闭按钮)", async () => {
     await ensureAi(true);   // 先确保是展开态,这一步点的才是「面板内的关闭按钮」本身
@@ -1072,6 +1122,22 @@ async function journey6() {
     await type("#c-title", CASE_TITLE, "「标题」输入框");
     await type("#c-label", CASE_LABEL, "「失败标签」输入框");
     await type("#c-notes", CASE_NOTES, "「备注」输入框");
+    const actionState = await evaluate(`(() => {
+      const tpBtn = document.querySelector("#tp-head-slot .btn");
+      const hasSecondary = el => !!el && String(el.className || "").split(" ").includes("secondary");
+      const primary = [...document.querySelectorAll("#tab-cases .btn:not(.secondary)")]
+        .filter(el => __smoke.shownEl(el));
+      return {
+        tpClass: tpBtn ? String(tpBtn.className || "") : null, tpSecondary: hasSecondary(tpBtn),
+        primary: primary.map(el => (el.textContent || "").trim()),
+      };
+    })()`);
+    if (!actionState.tpSecondary) {
+      throw new Error(`任务区「+ 沉淀」应为次按钮(#tp-head-slot .btn 的 className 含 secondary),实际 ${JSON.stringify(actionState.tpClass)}`);
+    }
+    if (actionState.primary.length !== 1 || !actionState.primary[0].includes("沉淀为 replaycase 并加入评测集")) {
+      throw new Error(`#tab-cases 内可见的 .btn:not(.secondary) 应恰为提交按钮一个,实际 ${JSON.stringify(actionState.primary)}`);
+    }
     const notBefore = Date.now() / 1000 - 0.05;
     await click("#tab-cases button[onclick^='createCase']", "「沉淀为 replaycase 并加入评测集」按钮");
     const r = await waitResponse("/api/cases", "POST", notBefore);
@@ -1091,6 +1157,19 @@ async function journey6() {
     expectEq(row.title, CASE_TITLE, "列表行的标题");
     expectEq(row.n, casesBefore + 1, "Case 列表条数");
     return `「${row.title}」(${created.case_id}) 出现在 Case 库,共 ${row.n} 条`;
+  });
+  await check("6.3", "Case 页标签筛选:选中胶囊(无 plain)与未选胶囊(带 plain)底色不同", async () => {
+    const st = await evaluate(`(() => {
+      const chips = [...document.querySelectorAll("#taskpanel .tp-tools .chip2.click")];
+      const on = chips.find(c => !c.classList.contains("plain"));
+      const off = chips.find(c => c.classList.contains("plain"));
+      if (!on || !off) return { error: "选中与未选标签未并存:共 " + chips.length + " 枚(选中 " + !!on + ",未选 " + !!off + ")" };
+      return { onText: on.textContent.trim(), offText: off.textContent.trim(),
+        on: getComputedStyle(on).backgroundColor, off: getComputedStyle(off).backgroundColor };
+    })()`);
+    if (st.error) throw new Error(st.error);
+    if (st.on === st.off) throw new Error(`选中「${st.onText}」与未选「${st.offText}」底色相同:${st.on}`);
+    return `选中「${st.onText}」${st.on} ≠ 未选「${st.offText}」${st.off}`;
   });
 }
 
@@ -1113,6 +1192,41 @@ async function journey7() {
       await waitFor(`__smoke.count(".nav-item[data-tab]") === 5 && ${shownAll(".nav-item[data-tab]")}`, "五个导航项可见");
       return "导航项 5 个,均可见";
     });
+    if (vp.width === 390) {
+      await check("7.390.mobile", "390px:任务区默认收起、外壳压缩,导航文字完整且热区 ≥ 44px", async () => {
+        await gotoTab("dashboard");
+        await waitFor(`document.querySelector("#app").classList.contains("task-collapsed") && !${shown("#taskpanel")}`,
+          "390px 任务区默认收起(setViewport 触发的 matchMedia change 生效)");
+        const st = await evaluate(`(() => {
+          const title = document.querySelector("#page-title");
+          const top = title ? title.getBoundingClientRect().top : null;
+          const items = [...document.querySelectorAll(".nav-scroll .nav-item")];
+          const txtWidths = items.map(it => {
+            const t = it.querySelector(".nv-txt");
+            return t ? t.offsetWidth : -1;
+          });
+          const heights = items.map(it => it.getBoundingClientRect().height);
+          return { top, n: items.length, txtWidths, heights,
+            zeroTxt: txtWidths.filter(w => w <= 0).length,
+            short: heights.filter(h => h < 44).length, minH: Math.min(...heights) };
+        })()`);
+        if (st.top === null) throw new Error("找不到 #page-title");
+        if (st.top > 340) throw new Error(`#page-title 顶部 ${Math.round(st.top)}px > 340px,首屏标题未上移`);
+        if (!st.n) throw new Error(".nav-scroll .nav-item 数量为 0");
+        if (st.zeroTxt) {
+          throw new Error(`有 ${st.zeroTxt}/${st.n} 项 .nv-txt offsetWidth 为 0(文字被压没):${JSON.stringify(st.txtWidths)}`);
+        }
+        if (st.short) {
+          throw new Error(`有 ${st.short}/${st.n} 项 .nav-item 高度 < 44px(最低 ${st.minH}):${JSON.stringify(st.heights)}`);
+        }
+        await click(".topbar-panetoggle", "顶栏任务区切换钮");
+        await waitFor(shown("#taskpanel"), "点顶栏钮后任务区展开可见");
+        await click(".topbar-panetoggle", "顶栏任务区切换钮");
+        await waitFor(`!${shown("#taskpanel")}`, "再点一次任务区恢复隐藏");
+        await gotoTab("settings");   // 复位:后续 390 截图落在收起 + 压缩后的新形态
+        return `标题顶 y=${Math.round(st.top)}px ≤ 340;导航 ${st.n} 项文字完整,最低高 ${st.minH}px ≥ 44;任务区展开 → 收起往返成功`;
+      });
+    }
     for (const theme of THEMES) {
       if ((await evaluate("__smoke.theme()")) !== theme) {
         await click("#theme-toggle", "侧栏主题按钮");
@@ -1139,6 +1253,56 @@ async function journey7() {
           await settle();
           return `已存 ${await screenshot(tab)}`;
         });
+        if (vp.width === 1440 && theme === "dark" && tab === "cases") {
+          await check("7.1440.dark.cases.sem", "1440px · 暗色 · Case 页:状态胶囊不再近白,占位取 --t4", async () => {
+            const st = await evaluate(`(() => {
+              const parse = s => {
+                const ns = (s.match(/[0-9.]+/g) || []).map(Number);
+                return ns.length >= 3 ? [ns[0], ns[1], ns[2], ns.length > 3 ? ns[3] : 1] : null;
+              };
+              const panel = document.querySelector("#taskpanel");
+              const panelBg = panel ? getComputedStyle(panel).backgroundColor : null;
+              const base = panelBg ? parse(panelBg) : null;
+              if (!base) return { error: ".taskpanel 计算背景色无法解析:" + panelBg };
+              const pills = [...document.querySelectorAll(".lv")].filter(el => __smoke.shown(el));
+              if (!pills.length) return { error: "Case 页没有可见的 .lv 状态胶囊" };
+              const bright = [], sample = [];
+              for (const el of pills) {
+                const raw = getComputedStyle(el).backgroundColor;
+                const rgba = parse(raw);
+                if (!rgba) return { error: ".lv 背景色无法解析:" + raw };
+                const [r, g, b, a] = rgba;
+                const rgb = [r * a + base[0] * (1 - a), g * a + base[1] * (1 - a), b * a + base[2] * (1 - a)];
+                const item = { text: el.textContent.trim(), raw, rgb: rgb.map(Math.round) };
+                if (sample.length < 3) sample.push(item);
+                if (rgb.some(c => c >= 90)) bright.push(item);
+              }
+              const probe = document.createElement("span");
+              probe.style.color = "var(--t4)";
+              document.body.appendChild(probe);
+              const t4Raw = getComputedStyle(probe).color;
+              probe.remove();
+              const title = document.querySelector("#c-title");
+              if (!title) return { error: "Case 页缺少 #c-title" };
+              const phRaw = getComputedStyle(title, "::placeholder").color;
+              const t4 = parse(t4Raw), ph = parse(phRaw);
+              return { n: pills.length, base: panelBg, bright, sample, t4Raw, phRaw,
+                t4: t4 && t4.slice(0, 3), ph: ph && ph.slice(0, 3) };
+            })()`);
+            if (st.error) throw new Error(st.error);
+            if (st.n < 1) throw new Error("Case 页 .lv 状态胶囊数量为 0");
+            if (st.bright.length) {
+              throw new Error(`${st.bright.length}/${st.n} 枚 .lv 合成到 .taskpanel 底色 ${st.base} 后仍偏亮(通道 ≥ 90):`
+                + JSON.stringify(st.bright.slice(0, 3)));
+            }
+            if (!st.t4 || !st.ph) throw new Error(`无法解析颜色:--t4=${st.t4Raw},::placeholder=${st.phRaw}`);
+            if (JSON.stringify(st.ph) !== JSON.stringify(st.t4)) {
+              throw new Error(`#c-title 的 ::placeholder 颜色 ${st.phRaw} ≠ --t4 解析后的 rgb(${st.t4.join(", ")})`);
+            }
+            return `${st.n} 枚 .lv 合成到 ${st.base} 后各通道 < 90(如 ${st.sample.map(x => `${x.text}=${x.raw}`).join(", ")});`
+              + `::placeholder ${st.phRaw} = --t4`;
+          });
+        }
       }
     }
   }

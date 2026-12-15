@@ -456,7 +456,7 @@ async function renderCompare() {
     <div class="card">
       <h3><span class="h-ico">${icon("scale", 16)}</span>报告对比</h3>
       <p class="desc">闭环第 6 步:迭代是否合格,取决于「目标案例提升 + 历史案例不回归」,这里做逐 case 差分。仅支持同一评测集内的报告对比。</p>
-      ${reports.length < 2 ? emptyBox("scale", "至少需要两份报告才能对比", "先在评测看板运行评测生成报告")
+      ${reports.length < 2 ? emptyBox("scale", "至少需要两份报告才能对比", "先在评测看板运行评测生成报告", '<button class="btn" id="cmp-empty-go" type="button">去评测看板发起评测</button>')
         : `<div class="row">
             <div><label>报告 A(基线)</label><select id="cmp-a" onchange="filterCompareB()">${options}</select></div>
             <div><label>报告 B(对比)</label><select id="cmp-b">${options}</select></div>
@@ -467,6 +467,8 @@ async function renderCompare() {
           </p>
           <div id="cmp-out"></div>`}
     </div>`;
+  const cmpEmptyGo = $("#cmp-empty-go");
+  if (cmpEmptyGo) cmpEmptyGo.addEventListener("click", () => switchTab("dashboard"));
   filterCompareB();              // 初始按 A 默认选中项过滤 B
   await doCompareFromPreset();   // 快捷对比入口先把 preset 写入 sessionStorage,这里渲染完即消费(无竞态)
 }

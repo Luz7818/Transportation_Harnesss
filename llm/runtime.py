@@ -16,14 +16,16 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import time
-import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
 from llm import store
+
+MAX_PROMPT_CHARS = 6000  # 单次调用提示词预算(字符),也是上下文成本上限
 
 
 class LLMError(RuntimeError):
@@ -145,11 +147,13 @@ class LLMRuntime:
         return "openai-compatible"
 
     def complete_json(self, *, purpose: str, system: str, user: str,
-                      max_chars: int = 6000) -> dict:
+                      max_chars: int = MAX_PROMPT_CHARS) -> dict:
         user = user[:max_chars]  # 上下文预算:超长输入截断,控制单次成本上限
         key = store.cache_key(self.config.model, purpose, system, user)
         cached = store.cache_get(key)
         if cached is not None:
+            if not isinstance(cached, dict):
+                raise LLMError("缓存中的 LLM 响应不是 JSON 对象")
             store.journal_append(purpose, self.config.model, 0.0, {}, cache_hit=True)
             return cached
 
@@ -176,15 +180,30 @@ class LLMRuntime:
                              "Authorization": f"Bearer {self.config.api_key}"})
                 with urllib.request.urlopen(req, timeout=self.config.timeout) as resp:
                     out = json.loads(resp.read().decode("utf-8"))
-                data = _parse_json_content(out["choices"][0]["message"]["content"])
-                usage = {k: out.get("usage", {}).get(k) for k in
+                if not isinstance(out, dict):
+                    raise LLMError("LLM 响应不是 JSON 对象")
+                choices = out.get("choices")
+                if not isinstance(choices, list) or not choices:
+                    raise LLMError("LLM 响应缺少有效的 choices")
+                first = choices[0]
+                message = first.get("message") if isinstance(first, dict) else None
+                if not isinstance(message, dict):
+                    raise LLMError("LLM 响应缺少有效的 message")
+                content = message.get("content")
+                if not isinstance(content, str):
+                    raise LLMError("LLM 响应 content 不是字符串")
+                usage_raw = out.get("usage")
+                if not isinstance(usage_raw, dict):
+                    raise LLMError("LLM 响应 usage 不是 JSON 对象")
+                data = _parse_json_content(content)
+                usage = {k: usage_raw.get(k) for k in
                          ("prompt_tokens", "completion_tokens", "total_tokens")}
                 store.cache_put(key, data)
                 store.journal_append(purpose, self.config.model,
                                      (time.perf_counter() - t0) * 1000, usage, cache_hit=False)
                 return data
-            except (urllib.error.URLError, TimeoutError, OSError, KeyError,
-                    json.JSONDecodeError, LLMError) as exc:
+            except (OSError, http.client.HTTPException, IndexError, AttributeError,
+                    TypeError, ValueError, LLMError) as exc:
                 last_err = exc
                 time.sleep(0.5)
         raise LLMError(f"LLM 调用失败(重试 1 次后):{last_err}") from last_err
@@ -202,7 +221,7 @@ class MockLLMRuntime:
     kind = "mock"
 
     def complete_json(self, *, purpose: str, system: str, user: str,
-                      max_chars: int = 6000) -> dict:
+                      max_chars: int = MAX_PROMPT_CHARS) -> dict:
         from llm import mocks
 
         user = user[:max_chars]

@@ -125,6 +125,10 @@ MATRIX = [
     # 主色 × 软底 / 卡片
     ("--primary", "--primary-soft", TEXT),
     ("--primary", "--surface", TEXT),
+    # 状态胶囊文字 × 同级软底(暗色半透明底先按 alpha 合成到本主题 --surface)
+    *[(f"--lv-{level}-fg", f"--lv-{level}-bg", TEXT) for level in "abcde"],
+    # 筛选胶囊选中态文字 × 选中底
+    ("--primary-h", "--primary-soft", TEXT),
     # 侧栏文字 / 分组标签 × 侧栏两端底色
     *[(fg, bg, TEXT) for fg in ("--side-text", "--side-label") for bg in ("--side-1", "--side-2")],
     ("#ffffff", "--side-active-bg", TEXT),  # 激活项白字 × 激活底
@@ -219,6 +223,124 @@ class TestSidebarWiring:
         assert any("var(--side-active-bg)" in body for body in bodies)
 
 
+# ───────────────────────── 焦点 / 状态 / 静态语义机检 ─────────────────────────
+
+
+def _declarations(body: str) -> dict[str, str]:
+    """声明块 → {属性: 值}(普通属性也收,空白归一;给焦点/胶囊规则做逐属性断言)。"""
+    out: dict[str, str] = {}
+    for decl in body.split(";"):
+        name, sep, value = decl.partition(":")
+        if sep:
+            out[name.strip().lower()] = " ".join(value.split())
+    return out
+
+
+class TestFocusAndStateWiring:
+    CSS = _blocks(APP_CSS.read_text(encoding="utf-8"))
+    APP_TEXT = APP_CSS.read_text(encoding="utf-8")
+    TOKENS_TEXT = TOKENS.read_text(encoding="utf-8")
+    HTML = INDEX_HTML.read_text(encoding="utf-8")
+
+    def _bodies(self, selector: str) -> list[str]:
+        return [body for sel, body in self.CSS if sel == selector]
+
+    def test_focus_visible_is_solid_outline_and_ring_tokens_removed(self):
+        bodies = self._bodies(":focus-visible")
+        assert bodies, "app.css 没有 :focus-visible 规则"
+        decls = _declarations(bodies[-1])
+        assert decls.get("outline") == "2px solid var(--focus)", (
+            f":focus-visible 应为 2px 实色 outline,实际 {decls.get('outline')!r}")
+        assert decls.get("outline-offset") == "2px"
+        assert "box-shadow" not in decls, ":focus-visible 不应再用 box-shadow 画焦点环"
+        assert "--ring" not in self.APP_TEXT and "--ring" not in self.TOKENS_TEXT, (
+            "--ring 的消费点已清零,定义也应从 tokens.css 删除")
+        assert "--hv-focus-ring" not in self.APP_TEXT, "--hv-focus-ring 定义与消费应一并删除"
+
+    def test_input_focus_leaves_outline_and_login_ring_removed(self):
+        bodies = self._bodies("input:focus, select:focus, textarea:focus")
+        assert bodies, "app.css 缺少 input/select/textarea:focus 规则"
+        for body in bodies:
+            decls = _declarations(body)
+            assert decls.get("border-color") == "var(--primary)", "输入框聚焦仍应只改 border-color"
+            assert "outline" not in decls, "input/select/textarea:focus 不应再用 outline: none 抹掉 outline"
+            assert "box-shadow" not in decls, "输入框聚焦不应再挂 box-shadow 焦点环"
+        login = self._bodies(".login-card input:focus")
+        assert login, "app.css 缺少 .login-card input:focus 规则"
+        assert all("box-shadow" not in body for body in login), ".login-card input:focus 仍带 box-shadow"
+
+    def test_sidebar_cmdk_focus_and_placeholder(self):
+        sidebar = self._bodies(".sidebar :focus-visible")
+        assert sidebar and all(_declarations(b).get("outline-color") == "var(--focus-side)" for b in sidebar), (
+            ".sidebar :focus-visible 应改用 --focus-side(亮主题 --primary 对侧栏不足 3:1)")
+        cmdk = self._bodies(".cmdk input:focus-visible")
+        assert cmdk and all(_declarations(b).get("outline-offset") == "-4px" for b in cmdk), (
+            ".cmdk input:focus-visible 应设 outline-offset: -4px(否则上/左/右被 overflow:hidden 裁掉)")
+        placeholder = self._bodies("::placeholder")
+        assert placeholder and any(_declarations(b).get("color") == "var(--t4)" for b in placeholder), (
+            "::placeholder 应取 var(--t4)")
+
+    def test_skip_link_rules(self):
+        link = self._bodies(".skip-link")
+        assert link, "app.css 缺少 .skip-link 规则"
+        decls = _declarations(link[-1])
+        assert decls.get("position") == "fixed"
+        assert decls.get("transform") == "translateY(-200%)", "跳转链接默认应移出视口"
+        assert decls.get("z-index") == "31", "跳转链接 z-index 需高于面板拖拽柄(30)"
+        focus = self._bodies(".skip-link:focus-visible")
+        assert focus and _declarations(focus[-1]).get("transform") == "translateY(0)", (
+            ".skip-link:focus-visible 应回到可见位置")
+        assert self._bodies("main:focus"), "缺少 main:focus { outline: none; }"
+
+    def test_level_pills_use_theme_tokens_without_literals_or_filter(self):
+        hex_color = re.compile(r"#[0-9a-fA-F]{3,8}\b")
+        for level in "abcde":
+            expectations = {
+                f".lv-{level}": {"background": f"var(--lv-{level}-bg)", "color": f"var(--lv-{level}-fg)"},
+                f".lv-{level} i": {"background": f"var(--lv-{level}-dot)"},
+            }
+            for selector, want in expectations.items():
+                bodies = self._bodies(selector)
+                assert bodies, f"app.css 缺少 {selector} 规则"
+                for body in bodies:
+                    decls = _declarations(body)
+                    for prop, value in want.items():
+                        assert decls.get(prop) == value, f"{selector} 的 {prop} 应为 {value},实际 {decls.get(prop)!r}"
+                    assert not hex_color.search(body), f"{selector} 仍含字面 hex:{body.strip()}"
+        filtered = [sel for sel, body in self.CSS if ".lv-" in sel and re.search(r"\bfilter\s*:", body)]
+        assert not filtered, f"状态胶囊规则不应再用 filter 提亮:{filtered}"
+
+    def test_selected_filter_chip_rule_exists(self):
+        bodies = self._bodies(".chip2.click:not(.plain)")
+        assert bodies, "app.css 缺少 .chip2.click:not(.plain) 选中态规则"
+        decls = _declarations(bodies[-1])
+        assert decls.get("background") == "var(--primary-soft)"
+        assert decls.get("color") == "var(--primary-h)"
+        assert "inset" in decls.get("box-shadow", "") and "var(--primary)" in decls.get("box-shadow", ""), (
+            "筛选胶囊选中态需要内描边,不止靠颜色区分")
+
+    def test_index_labels_skip_link_and_main_target(self):
+        labels = re.findall(r"<label\b([^>]*)>", self.HTML)
+        fors = []
+        for attrs in labels:
+            hit = re.search(r'\bfor="([^"]+)"', attrs)
+            assert hit, f"index.html 存在不带 for 的 <label{attrs}>"
+            fors.append(hit.group(1))
+        assert fors == ["login-user", "login-pass", "pw-old", "pw-new", "pw-new2"], (
+            f"登录与改密表单的 label for 未逐一指向输入框:{fors}")
+        for target in fors:
+            assert f'id="{target}"' in self.HTML, f"label for 指向的 #{target} 不存在"
+        skip = re.search(r'<div id="app"[^>]*>\s*<a class="skip-link" href="#main-content">跳到主内容</a>', self.HTML)
+        assert skip, "#app 内首个子元素应为跳转主内容链接"
+        main = re.search(r"<main\b([^>]*)>", self.HTML)
+        assert main, "index.html 缺少 <main>"
+        attrs = main.group(1)
+        assert re.search(r'\bid="main-content"', attrs), '<main> 缺少 id="main-content"'
+        assert re.search(r'\btabindex="-1"', attrs), '<main> 缺少 tabindex="-1"'
+        assert re.search(r'<meta name="viewport" content="[^"]*interactive-widget=resizes-content', self.HTML), (
+            "viewport 应带 interactive-widget=resizes-content")
+
+
 # ───────────────────────── 缓存穿透 ─────────────────────────
 
 
@@ -232,3 +354,51 @@ class TestCacheBusting:
         precached = set(re.findall(pattern, shell.group(1)))
         assert len(referenced) == 2, f"index.html 应引用两个样式表,实得 {sorted(referenced)}"
         assert referenced == precached
+
+
+# ───────────────────────── 主操作收敛与空态行动入口(U10) ─────────────────────────
+
+
+class TestPrimaryActionConvergence:
+    """U10(视觉复核第 3、7 条):主操作收敛 + 对比页空态行动入口。"""
+
+    MANAGE = (STATIC / "app-manage.js").read_text(encoding="utf-8")
+    BOARD = (STATIC / "app-board.js").read_text(encoding="utf-8")
+
+    def test_case_task_panel_new_button_is_always_secondary(self):
+        """任务区「+ 沉淀」固定为次按钮;不再随 caseWsMode 在表单模式下变成主按钮。"""
+        hit = re.search(r'<button class="btn sm secondary" onclick="caseWsNew\(\)">', self.MANAGE)
+        assert hit, 'app-manage.js 缺少固定的次按钮 <button class="btn sm secondary" onclick="caseWsNew()">'
+        assert "沉淀" in self.MANAGE[hit.end():hit.end() + 120], "「+ 沉淀」按钮标签后应紧跟「沉淀」文案"
+        assert "btn sm ${caseWsMode" not in self.MANAGE, "任务区「+ 沉淀」按钮仍按 caseWsMode 切换主/次样式"
+
+    @pytest.mark.parametrize("fn", ["llmDraft", "llmDiagnose"])
+    def test_ai_panel_form_submit_buttons_are_secondary(self, fn):
+        """AI 面板两个表单提交按钮都为次按钮(辅助面不挂全宽主按钮),旧主按钮标签不得残留。"""
+        tags = re.findall(rf'<button\b[^>]*\bonclick="{fn}\(this\)"[^>]*>', self.MANAGE)
+        assert tags, f'app-manage.js 缺少 onclick="{fn}(this)" 的按钮'
+        for tag in tags:
+            cls = re.search(r'\bclass="([^"]*)"', tag)
+            assert cls and cls.group(1) == "btn secondary", f"按钮 class 应为 btn secondary:{tag}"
+        legacy = f'class="btn" style="width:100%" onclick="{fn}(this)">'
+        assert legacy not in self.MANAGE, f"仍残留旧主按钮标签:{legacy}"
+
+    def test_compare_empty_state_action_button_switches_to_dashboard(self):
+        """对比页空态传第四参 action 按钮(id=cmp-empty-go),在 renderCompare 内绑定点击切到评测看板。"""
+        start = self.BOARD.index("async function renderCompare()")
+        end = self.BOARD.index("const DIFF_BADGE", start)
+        body = self.BOARD[start:end]
+        box = re.search(
+            r'emptyBox\(\s*"scale"\s*,\s*"至少需要两份报告才能对比"\s*,\s*"先在评测看板运行评测生成报告"\s*,\s*\'([^\']*)\'\s*\)',
+            body,
+        )
+        assert box, "renderCompare 空态应调用 emptyBox 并传第四参 action"
+        action = box.group(1)
+        assert 'id="cmp-empty-go"' in action, f'空态 action 缺少 id="cmp-empty-go":{action}'
+        assert "去评测看板发起评测" in action, f"空态按钮缺少行动文案「去评测看板发起评测」:{action}"
+        assert "onclick" not in action, "空态按钮不应使用内联 onclick"
+        assert re.search(
+            r'cmpEmptyGo\s*=\s*\$\("#cmp-empty-go"\)[^;]*;\s*'
+            r'if\s*\(cmpEmptyGo\)\s*cmpEmptyGo\.addEventListener\("click",\s*\(\)\s*=>\s*switchTab\("dashboard"\)\)',
+            body,
+        ), 'renderCompare 未给 #cmp-empty-go 绑定 click → switchTab("dashboard")'

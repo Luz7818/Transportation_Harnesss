@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0e111c">
 <meta name="description" content="把大模型时代的评测驱动迭代方法论落地到交通分析:badcase 沉淀为可重放用例,组成版本化评测集,评测 → 定位 → 迭代 → 回归验证的闭环 harness。">
 <title>Transportation Harness · 交通分析自进化评测系统</title>
@@ -14,8 +14,8 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 <link rel="icon" type="image/svg+xml" href="/static/assets/icon.svg?v=6">
 <link rel="apple-touch-icon" href="/static/assets/apple-touch-icon-180.png?v=6">
 <link rel="manifest" href="/static/manifest.webmanifest">
-<link rel="stylesheet" href="/static/tokens.css?v=4">
-<link rel="stylesheet" href="/static/app.css?v=5">
+<link rel="stylesheet" href="/static/tokens.css?v=5">
+<link rel="stylesheet" href="/static/app.css?v=7">
 </head>
 <body>
 <!-- ===== 启动页(欢迎页) ===== -->
@@ -79,9 +79,9 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
         <h2>欢迎回来</h2>
         <div class="muted">登录以进入评测工作台</div>
       </div>
-      <label>用户名</label>
+      <label for="login-user">用户名</label>
       <input id="login-user" autocomplete="username" placeholder="用户名">
-      <label>密码</label>
+      <label for="login-pass">密码</label>
       <input id="login-pass" type="password" autocomplete="current-password" placeholder="密码">
       <div id="login-err"></div>
       <button class="btn" onclick="doLogin(this)">登 录</button>
@@ -93,6 +93,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 
 <!-- ===== 应用壳 ===== -->
 <div id="app" class="app-shell hidden">
+<a class="skip-link" href="#main-content">跳到主内容</a>
 <aside class="sidebar">
   <div class="brand">
     <img src="/static/assets/icon.svg?v=6" alt="">
@@ -154,7 +155,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
       <span class="chip" id="health-chip">—</span>
     </div>
   </header>
-  <main>
+  <main id="main-content" tabindex="-1">
     <section class="page active" id="tab-dashboard"></section>
     <section class="page" id="tab-cases"></section>
     <section class="page" id="tab-compare"></section>
@@ -189,9 +190,9 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
   <div class="modal">
     <h3><span class="h-ico" data-ico="key"></span>修改密码</h3>
     <div class="muted">修改成功后会话自动续签,无需重新登录。</div>
-    <label>原密码</label><input id="pw-old" type="password" autocomplete="current-password">
-    <label>新密码(8~64 位)</label><input id="pw-new" type="password" autocomplete="new-password">
-    <label>确认新密码</label><input id="pw-new2" type="password" autocomplete="new-password">
+    <label for="pw-old">原密码</label><input id="pw-old" type="password" autocomplete="current-password">
+    <label for="pw-new">新密码(8~64 位)</label><input id="pw-new" type="password" autocomplete="new-password">
+    <label for="pw-new2">确认新密码</label><input id="pw-new2" type="password" autocomplete="new-password">
     <div id="pw-err"></div>
     <div class="modal-actions">
       <button class="btn secondary" onclick="closeModal()">取消</button>
@@ -264,7 +265,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 <button id="back-top" class="back-top" title="回到顶部">↑</button>
 
 <script src="/static/app-core.js?v=4"></script>
-<script src="/static/app-board.js?v=2"></script>
-<script src="/static/app-manage.js?v=3"></script>
+<script src="/static/app-board.js?v=3"></script>
+<script src="/static/app-manage.js?v=5"></script>
 </body>
 </html>

@@ -111,8 +111,8 @@ class TestCoreFlows:
 
         health = api.health()
         assert health["status"] == "ok"
-        # 服务端版本 == SDK 包版本:版本四处同步的运行时断言,不钉死具体值
-        # (钉死值会让每次发版都多一处手工同步点,check_release 已机器断言四处一致)
+        # 服务端版本 == SDK 包版本:版本五处同步的运行时断言,不钉死具体值
+        # (钉死值会让每次发版都多一处手工同步点,check_release 已机器断言五处一致)
         assert health["app_version"] == sdk_version
         assert health["versions"] == ["v0", "v1", "v2", "v3"]
 

@@ -364,7 +364,7 @@ v2 于 evalset_v1:13/15 通过(86.7%)
 ## 8. Docker 与生产部署（导读）
 
 本手册不管上线，只给入口：**镜像 `python:3.12-slim`、非 root（UID 1000）运行、
-`/api/health` 做健康检查、`cases/`、`evalsets/`、`reports/`、`pipeline/data/`、`drafts/`、
+`/readyz` 做健康检查、`cases/`、`evalsets/`、`reports/`、`pipeline/data/`、`drafts/`、
 `llm_cache/` 挂成数据卷**（容器重建不丢评测资产）。三条路线（内网穿透演示 /
 云服务器 Docker + Nginx + HTTPS / 免费托管平台）与 systemd 常驻写法、备份 cron、
 小程序发布清单都在 [DEPLOY.md](DEPLOY.md)。
@@ -375,6 +375,15 @@ v2 于 evalset_v1:13/15 通过(86.7%)
 docker compose up -d --build
 docker logs -f transportation-harness
 ```
+
+仅 Linux 宿主机需要先补属主修复（容器以 UID 1000 运行；Windows/macOS Docker Desktop 无需此步，
+目录已存在时幂等）：
+
+```bash
+mkdir -p drafts llm_cache && sudo chown -R 1000:1000 cases evalsets reports pipeline/data drafts llm_cache
+```
+
+完整容器部署步骤见 [DEPLOY.md](DEPLOY.md)。
 
 ## 9. 常见故障
 

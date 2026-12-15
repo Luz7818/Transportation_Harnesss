@@ -11,7 +11,7 @@
 | 集成层 | evolve 完整闭环在临时目录跑真数据,断言逐轮提升、无回归、归档齐全 | `test_evolve.py` |
 | 接口层 | TestClient 走真实鉴权流程(登录 Cookie/API Token/401/限流锁定/删除同步清单/穿越拦截) | `test_webapp.py` 等 |
 | 端到端 | `scripts/verify.py` 用**不变量**(种子行为冻结 + 通过集单调不减 + 数值抽查)而非硬编码得分 | VERIFY PASS |
-| 发布一致性 | 版本四处同步 + OpenAPI 无漂移 | `check_release.py` |
+| 发布一致性 | 版本五处同步(根 `pyproject.toml`、`sdk/pyproject.toml`、`sdk/harness_client/__init__.py`、FastAPI version 参数、`docker-compose.yml` 的 `image:` 标签)+ OpenAPI 无漂移 | `check_release.py` |
 | CI | ruff → pytest → verify → check_release(3.11/3.12 矩阵) | `.github/workflows/ci.yml` |
 
 ## 运行命令

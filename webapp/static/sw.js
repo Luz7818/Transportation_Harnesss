@@ -13,17 +13,17 @@
 
 "use strict";
 
-const SHELL_CACHE = "harness-shell-v18";
+const SHELL_CACHE = "harness-shell-v21";
 const API_CACHE = "harness-api-v1";
 
 const SHELL_ASSETS = [
   "/",
   "/help",
-  "/static/tokens.css?v=4",
-  "/static/app.css?v=5",
+  "/static/tokens.css?v=5",
+  "/static/app.css?v=7",
   "/static/app-core.js?v=4",
-  "/static/app-board.js?v=2",
-  "/static/app-manage.js?v=3",
+  "/static/app-board.js?v=3",
+  "/static/app-manage.js?v=5",
   "/static/assets/icon.svg?v=6",
   "/static/assets/icon-192.png?v=6",
   "/static/assets/icon-512.png?v=6",

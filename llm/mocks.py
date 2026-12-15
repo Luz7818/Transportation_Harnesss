@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import re
 
+from llm.runtime import LLMError
+
 _LEVEL_WORDS = ("严重拥堵", "拥堵", "缓行", "基本畅通", "畅通")
 _LABEL_RULES = (("崩溃", "健壮性"), ("误判", "阈值错误"), ("建议", "结论缺失"),
                 ("加权", "指标计算错误"), ("精度", "精度问题"), ("雨天", "雨天场景"))
@@ -85,9 +87,15 @@ def _draft(user: str) -> dict:
     sat = None
     m = re.search(r"V/C\s*[=:]?\s*([0-9.]+)", complaint)
     if m:
-        sat = float(m.group(1))
+        try:
+            sat = float(m.group(1))
+        except ValueError:
+            sat = None
     elif target and target["sat"] not in ("-", ""):
-        sat = float(target["sat"])
+        try:
+            sat = float(target["sat"])
+        except ValueError:
+            sat = None
     return {
         "title": complaint[:48] or "未命名坏例",
         "label": _pick_label(complaint),
@@ -113,10 +121,18 @@ def _judge(user: str) -> dict:
 
 
 def _diagnose_analyze(user: str) -> dict:
-    try:
-        failures = json.loads(_section(user, "失败清单") or "[]")
-    except json.JSONDecodeError:
+    raw = _section(user, "失败清单")
+    if not raw:
         failures = []
+    else:
+        try:
+            failures = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise LLMError(f"失败清单不是合法 JSON:{exc}") from exc
+        if not isinstance(failures, list):
+            raise LLMError("失败清单必须是 JSON 数组")
+        if not all(isinstance(row, dict) for row in failures):
+            raise LLMError("失败清单元素必须是 JSON 对象")
     items, seen = [], set()
     for row in failures:
         label = row.get("label", "未分类")
@@ -136,10 +152,16 @@ def _diagnose_analyze(user: str) -> dict:
 
 
 def _diagnose_review(user: str) -> dict:
-    try:
-        data = json.loads(_section(user, "分析结果") or "{}")
-    except json.JSONDecodeError:
+    raw = _section(user, "分析结果")
+    if not raw:
         data = {}
+    else:
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise LLMError(f"分析结果不是合法 JSON:{exc}") from exc
+        if not isinstance(data, dict):
+            raise LLMError("分析结果必须是 JSON 对象")
     items = data.get("items", [])
     return {"items": items,
             "reviewer_notes": "离线 Mock 评审:根因与建议按失败标签一一对应,无重复项;"

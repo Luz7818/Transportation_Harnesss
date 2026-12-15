@@ -9,7 +9,10 @@ CI 里没有浏览器(真实渲染由 node scripts/browser_smoke.mjs 在本地�
 
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 STATIC = Path(__file__).resolve().parents[1] / "webapp" / "static"
@@ -57,6 +60,18 @@ def _values(css: str, selector: str, prop: str) -> list[str]:
             if name.strip() == prop:
                 out.append(" ".join(value.split()))
     return out
+
+
+def _js_function_body(src: str, name: str) -> str:
+    """取 function <name>(...) { ... } 的函数体(花括号配平)。"""
+    hit = re.search(rf"\bfunction\s+{re.escape(name)}\s*\([^)]*\)\s*\{{", src)
+    assert hit, f"app-manage.js 缺少函数 {name}"
+    start, depth = hit.end(), 1
+    for end in range(start, len(src)):
+        depth += (src[end] == "{") - (src[end] == "}")
+        if depth == 0:
+            return src[start:end]
+    raise AssertionError(f"app-manage.js 函数 {name} 的花括号不配平")
 
 
 # ───────────────────────── KPI 条 ─────────────────────────
@@ -147,3 +162,93 @@ class TestAiPanelDefault:
         m = re.search(r"ensureAi\(vp\.width >= (\d+)\)", smoke)
         assert m, "browser_smoke.mjs 第 7 旅程的 AI 默认形态断言找不到"
         assert int(m.group(1)) > 1440, "冒烟第 7 旅程不能在 1440 主动展开 AI 面板"
+
+
+# ───────────────────────── 手机 390:导航 / 任务区 / 外壳 ─────────────────────────
+
+
+class TestMobileNavigationAndShell:
+    def test_960_nav_items_keep_text_and_44px_hit_area(self):
+        """≤960px 导航横向滚动:flex: none 让 8 项按文字宽度排开(不再被 flex 压成纯图标),
+        min-height: 44px 补足触屏热区;任务区收起规则扩到窄屏。"""
+        blocks = _at_blocks(APP_CSS, "@media (max-width: 960px)")
+        assert len(blocks) == 1, f"app.css 应有且只有一段 @media (max-width: 960px),实际 {len(blocks)} 段"
+        narrow = blocks[0]
+        assert "none" in _values(narrow, ".nav-item", "flex"), (
+            "≤960px 的 .nav-item 未设 flex: none:8 项会被 flex 压缩,文字退化为 0 宽只剩图标")
+        assert "44px" in _values(narrow, ".nav-item", "min-height"), (
+            "≤960px 的 .nav-item 未设 min-height: 44px:每项高约 40px 低于触屏热区")
+        assert _values(narrow, "#app.has-task.task-collapsed .taskpanel", "display") == ["none"], (
+            "≤960px 缺少 #app.has-task.task-collapsed .taskpanel { display: none }:"
+            "手机端任务区无法默认收起")
+
+    def test_640_shell_compression(self):
+        """≤640px 压缩品牌 / 导航 / 脚部,把首屏高度还给标题 → KPI → 入口磁贴。"""
+        blocks = _at_blocks(APP_CSS, "@media (max-width: 640px)")
+        assert len(blocks) == 1, f"app.css 应有且只有一段 @media (max-width: 640px),实际 {len(blocks)} 段"
+        narrow = blocks[0]
+        assert _values(narrow, ".sidebar .brand", "padding") == ["10px 12px"], (
+            "≤640px .sidebar .brand 的 padding 应为 10px 12px,实际 "
+            f"{_values(narrow, '.sidebar .brand', 'padding')}")
+        assert _values(narrow, ".brand .bt span", "display") == ["none"], (
+            "≤640px 品牌副标题 .brand .bt span 应隐藏(display: none)")
+        assert _values(narrow, ".nav-scroll", "padding") == ["6px 10px"], (
+            f"≤640px .nav-scroll 的 padding 应为 6px 10px,实际 {_values(narrow, '.nav-scroll', 'padding')}")
+        assert _values(narrow, ".side-foot", "padding") == ["8px 12px"], (
+            f"≤640px .side-foot 的 padding 应为 8px 12px,实际 {_values(narrow, '.side-foot', 'padding')}")
+        assert _values(narrow, ".side-foot", "gap") == ["8px 14px"], (
+            f"≤640px .side-foot 的 gap 应为 8px 14px,实际 {_values(narrow, '.side-foot', 'gap')}")
+
+
+class TestMobileTaskDefault:
+    def test_sync_mobile_task_default_reads_only_and_checks_media(self):
+        """手机默认收起只读 localStorage 不写入(默认路径不能把用户偏好落盘)。"""
+        src = (STATIC / "app-manage.js").read_text(encoding="utf-8")
+        body = _js_function_body(src, "syncMobileTaskDefault")
+        assert 'matchMedia("(max-width: 640px)")' in body, (
+            'syncMobileTaskDefault 未检查 matchMedia("(max-width: 640px)")')
+        assert "getItem" in body, 'syncMobileTaskDefault 未读取 localStorage.getItem("harness_task_collapsed")'
+        assert "setItem" not in body, "syncMobileTaskDefault 的默认路径不得写 localStorage(setItem)"
+
+    def test_change_listener_registered_once_at_init(self):
+        """matchMedia change 监听注册在初始化处(不在 syncMobileTaskDefault 内,避免重复叠加)。"""
+        src = (STATIC / "app-manage.js").read_text(encoding="utf-8")
+        body = _js_function_body(src, "syncMobileTaskDefault")
+        pattern = r'matchMedia\("\(max-width: 640px\)"\)\.addEventListener\("change"'
+        assert not re.search(pattern, body), "change 监听不应写在 syncMobileTaskDefault 内"
+        assert re.search(pattern, src), (
+            'app-manage.js 缺少 matchMedia("(max-width: 640px)").addEventListener("change", …) 初始化注册')
+
+
+class TestMobileTaskExpand:
+    """≤960px 纵向堆叠时任务区回到文档流顶部:滚到半屏以下点吸顶顶栏切换钮展开,
+    必须把任务区滚入视口,否则它展开在视口上方、可见高度为 0。"""
+
+    def _run_harness(self) -> dict:
+        node = shutil.which("node")
+        assert node, "需要 Node.js 运行前端回归驱动器"
+        harness = Path(__file__).resolve().parent / "fixtures" / "taskpanel_expand_harness.mjs"
+        proc = subprocess.run(
+            [node, str(harness), str(STATIC / "app-manage.js")],
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        assert proc.returncode == 0, f"前端回归驱动器失败:\n{proc.stderr or proc.stdout}"
+        return json.loads(proc.stdout)
+
+    def test_narrow_expand_scrolls_taskpanel_into_view(self):
+        r = self._run_harness()["narrowExpand"]
+        assert r["collapsed"] is False, "窄屏点击后任务区应展开"
+        assert r["stored"] == "0", "展开后 localStorage 应记为未收起"
+        assert r["hasScroll"], (
+            "窄屏(≤960px)展开任务区时没有滚动到任务区:滚到半屏以下点顶栏切换钮,"
+            "任务区会被插回文档顶部、展开在视口上方(可见高度 0)")
+
+    def test_desktop_expand_does_not_scroll(self):
+        r = self._run_harness()["desktopExpand"]
+        assert r["collapsed"] is False
+        assert r["hasScroll"] is False, "桌面宽屏任务区常驻侧栏,展开不应触发整页滚动"
+
+    def test_narrow_collapse_does_not_scroll(self):
+        r = self._run_harness()["narrowCollapse"]
+        assert r["collapsed"] is True
+        assert r["hasScroll"] is False, "窄屏收起任务区不应触发滚动"

@@ -1,7 +1,7 @@
-/* Transportation Harness · 设计令牌(唯一事实源:色板/灰阶/圆角/动效曲线/阴影/焦点环)
+/* Transportation Harness · 设计令牌(唯一事实源:色板/灰阶/圆角/动效曲线/阴影/outline)
    由 index.html <style> 拆出(2026-11-02,TH-04 无构建拆分第一批);改主题先改这里。
    暗色覆盖与亮色逐键对仗;组件级语义令牌(令牌名见注释分组)同样只在此定义。
-   颜色对比度(文字 4.5:1、焦点环/图标等非文字 3:1)由 tests/test_tokens.py 逐格断言,改色值先过它。 */
+   颜色对比度(文字 4.5:1、outline/图标等非文字 3:1)由 tests/test_tokens.py 逐格断言,改色值先过它。 */
 /* ================= 设计令牌 ================= */
 :root {
   --bg: #f4f5f8;
@@ -20,12 +20,19 @@
   /* 侧栏家族(两主题同值):侧栏在亮暗主题下都是深色,所以同 --side-1/--side-2 只在此定义一次、暗表不覆盖。
      --side-text 导航项文字 | --side-label 导航分组标签 | --side-ico 导航图标 | --side-active-bg 激活项实色底 */
   --side-text: #a5b0cc; --side-label: #7c86aa; --side-ico: #7c86aa; --side-active-bg: #2a2e5c;
-  /* 焦点环实色(2px outline 用;非文字,对 --surface/--bg ≥3:1)。--focus-side 是侧栏内的同款:亮主题
+  /* 焦点 outline 实色(2px 实线用;非文字,对 --surface/--bg ≥3:1)。--focus-side 是侧栏内的同款:亮主题
      --primary 对侧栏只有 2.94/2.69,不够 3:1,故独立取值;侧栏两主题同为深色所以取值相同,仍按亮暗成对在暗表重复声明 */
   --focus: #4f46e5; --focus-side: #818cf8;
   /* 实色底上的前景字:--on-primary 实色主按钮 | --on-bad 危险按钮常态底上的字 | --bad-h 危险按钮的悬停底。
      --on-bad 与 --bad-h 必须成对换:暗色危险按钮白字压 #f87171 仅 2.77,而暗字压旧悬停底 #912018 只有 2.17 */
   --on-primary: #ffffff; --on-bad: #ffffff; --bad-h: #912018;
+  /* 拥堵等级状态胶囊(a 畅通 … e 严重拥堵):bg/fg/dot 成对,亮暗各 15 个;暗色不再用 filter 提亮整枚。
+     暗色半透明 bg 按 alpha 合成到 --surface 后 fg×bg 对比 8.05–11.52,合成到 --surface-2 得 7.54–10.70 */
+  --lv-a-bg: #e7f6ef; --lv-a-fg: #067647; --lv-a-dot: #12b76a;
+  --lv-b-bg: #f2fbe8; --lv-b-fg: #55750c; --lv-b-dot: #84cc16;
+  --lv-c-bg: #fef4e6; --lv-c-fg: #b54708; --lv-c-dot: #f79009;
+  --lv-d-bg: #fff1e6; --lv-d-fg: #c2410c; --lv-d-dot: #fb8c3c;
+  --lv-e-bg: #feecea; --lv-e-fg: #b42318; --lv-e-dot: #f04438;
   --r-lg: 14px; --r-md: 10px; --r-sm: 8px;
   /* 动效令牌:强 ease-out 为 UI 默认;屏内移动/变形用 in-out;drawer 曲线用于面板推拉;
      spring 曲线用于「释放回弹」类 transform(悬停抬起/松开复位),只过冲一次即收敛 */
@@ -68,7 +75,6 @@
   --shadow-xs: 0 1px 2px rgba(23,26,44,.06);
   --shadow-sm: 0 1px 2px rgba(23,26,44,.05), 0 4px 12px -4px rgba(64,70,140,.10);
   --shadow-md: 0 2px 6px -2px rgba(23,26,44,.08), 0 18px 44px -12px rgba(64,70,140,.24);
-  --ring: 0 0 0 3px rgba(79,70,229,.16), 0 0 0 1px rgba(79,70,229,.10);
 }
 /* linear() 弹簧采样(easings linear() 生成器同法等距采样 65 点):
    欠阻尼二阶弹簧阶跃响应 x(t) = 1 − e^(−ζωn·t)·(cos(ωd t) + ζωn/ωd·sin(ωd t)),ωd = ωn√(1−ζ²)
@@ -106,8 +112,12 @@ html[data-theme="dark"] {
   --info: #6ea8fe; --info-soft: rgba(110,168,254,.13);
   --accent: #818cf8;
   --focus: #818cf8; --focus-side: #818cf8;   /* --focus-side 两主题同值(侧栏恒为深色),按亮暗成对在此重复声明 */
+  --lv-a-bg: rgba(18,183,106,.14); --lv-a-fg: #6ee7b7; --lv-a-dot: #12b76a;
+  --lv-b-bg: rgba(132,204,22,.14); --lv-b-fg: #d9f99d; --lv-b-dot: #84cc16;
+  --lv-c-bg: rgba(247,144,9,.14); --lv-c-fg: #fcd34d; --lv-c-dot: #f79009;
+  --lv-d-bg: rgba(251,140,60,.14); --lv-d-fg: #fdba74; --lv-d-dot: #fb8c3c;
+  --lv-e-bg: rgba(240,68,56,.14); --lv-e-fg: #fca5a5; --lv-e-dot: #f04438;
   --shadow-xs: 0 1px 2px rgba(0,0,0,.4);
   --shadow-sm: 0 1px 2px rgba(0,0,0,.45), 0 4px 14px -4px rgba(0,0,0,.42);
   --shadow-md: 0 2px 6px -2px rgba(0,0,0,.5), 0 18px 44px -12px rgba(0,0,0,.6);
-  --ring: 0 0 0 3px rgba(129,140,248,.26), 0 0 0 1px rgba(129,140,248,.12);
 }

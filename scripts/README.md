@@ -17,7 +17,7 @@
 | `backup.py` | 评测资产一键打包 zip | `backups/harness_backup_<时间>.zip`（`backups/` 已 gitignore） | 收 `cases/`、`evalsets/`、`reports/`、`pipeline/data/`，跳过 `__pycache__` |
 | `export_openapi.py` | 离线导出 FastAPI 的 OpenAPI 3.1 规范(含三种安全方案声明) | `docs/openapi.json`(默认,可用 `--out` 改写别处) | 无需任何环境变量:安全方案在 `webapp/app.py` 的 `_openapi_schema` 里显式声明 |
 | `generate_pwa_icons.py` | 从 `webapp/static/assets/icon.svg` 栅格化 PWA 图标四件套，并内联组合 `logo-lockup.svg`、`banner.svg` | `webapp/static/assets/` 下 4 个 PNG + 2 个 SVG（都入库） | 需要 `resvg-py`（不在 `pyproject.toml` 依赖里，属可选工具链）；缺它直接退出并给安装提示 |
-| `check_release.py` | 发布一致性断言(CI 第四步):版本号四处同步 + `docs/openapi.json` 无漂移 | 不写(只读) | 任一断言失败退出码 1;`__init__.py` 的版本直接读源码文件,不经 import(环境里可能装着旧包) |
+| `check_release.py` | 发布一致性断言(CI 第四步):版本号五处同步(含 `docker-compose.yml` 的 `image:` 标签) + `docs/openapi.json` 无漂移 | 不写(只读) | 任一断言失败退出码 1;`__init__.py` 的版本直接读源码文件,不经 import(环境里可能装着旧包) |
 | `probe_live.py` | 线上只读探针:`GET $LIVE_HEALTH_URL`,断言在线且 `default_credentials=false` | 不写(只读,不携带凭据) | 服务地址从环境变量读,不入库;失败退出码 1,给 GitHub Actions 的 Live Probe 用 |
 | `import_dataset.py` | 数据集摄取 CLI:读 CSV/JSON → 校验 → 原子写数据集(「新数据源」扩展点的落地面,见 ARCHITECTURE.md §10) | `pipeline/data/<name>.json`(幂等覆盖) | `--source` 必填,写 `source` 与 `captured_at` 溯源字段;schema 按现有合法资产(segments 可空、scenario 可选、volume 可 null、有路段时 8 字段必填,数值非负且有限,其中 lane_count 为不小于 1 的整数、capacity_per_lane 与 free_flow_speed 大于 0,segment_id 唯一);captured_at 只认 YYYY-MM-DD HH:MM;非 UTF-8 输入退出码 2;校验失败退出码 2 并逐条报具体字段;复用 `storage._safe_name`/`_write_json` |
 | `browser_smoke.mjs` | 真实浏览器回归冒烟:只用 Node 内置模块,经 DevTools Protocol 驱动无头 Chrome/Edge,把登录、看板、五个视图切换、侧栏/主题/AI 面板/弹窗/toast、一次评测、沉淀一条 case、三档宽度 × 亮暗主题、reduced-motion 各走一遍 | 仓库内不写;只写 `--out <目录>` 下的截图 `<视图>-<light\|dark>-<宽度>.png` 与 `summary.json` | 本目录唯一会起服务的脚本,运行 `node scripts/browser_smoke.mjs --out <目录>`(要 Node 22+,浏览器路径可用 `CHROME_PATH` 指定);照 `packaging/exe_entry.py` 的数据家目录做法在系统临时目录建 `HARNESS_HOME`(`cases/`、`evalsets/`、`pipeline/data/`、`webapp/static/` 复制副本进去,`reports/` 留空),服务子进程只拿测试凭据、不带 LLM 变量(走离线 Mock),不读写仓库里的评测资产;stdout 末行固定 `SMOKE_JSON {...}`,失败项为 0 才退出码 0,基线上就有的产品缺陷登记在脚本内 `KNOWN_FAILURES`;无论成败,退出前都关掉服务与浏览器、删除临时目录 |
@@ -26,7 +26,7 @@
 
 - **上游**:`harness/`(`storage`、`ReplayRunner`)与 `pipeline/versions.py` 的 `PIPELINES`——多数脚本先把仓库根插进
   `sys.path` 再 import 项目包;`export_openapi.py` 只 import `webapp.app` 取 schema,不起服务;
-  `check_release.py` 还会 import `harness_client`(版本断言直接读文件,不依赖安装版本)。
+  `check_release.py` 同样只 import `webapp.app` 取版本与 schema,版本断言其余来源直接读文件(含 `sdk/harness_client/__init__.py`,不经 import,不依赖安装版本)。
   核对(在仓库根执行):`grep -c "sys.path.insert" scripts/*.py` → `generate_pwa_icons.py` 与 `probe_live.py` 是 `0`,其余 8 个都是 `1`。
 - **下游**（被这些脚本写到）：`cases/<标签>/` 与 `evalsets/*.json`（两个 seed 脚本）、`pipeline/data/<name>.json`（`import_dataset.py`，幂等覆盖）、`reports/report_<v>_<时间>.json`
   与 `.md`（`run_eval.py`）、`docs/openapi.json`（`export_openapi.py`）、`webapp/static/assets/` 的 4 PNG + 2 SVG
@@ -37,8 +37,11 @@
   按脚本再补一条:改 `export_openapi.py` → `python scripts/export_openapi.py` 后跑 `python scripts/check_release.py` 核对无漂移;
   改 `generate_pwa_icons.py` → `python -m pytest tests/test_pwa.py -q`;
   改 `import_dataset.py` → `python -m pytest tests/test_import_dataset.py -q`(其夹具把 `storage.DATA_DIR` monkeypatch 到临时目录,不会写真实 `pipeline/data/`)。
-  除 `import_dataset.py`(被 `tests/test_import_dataset.py` 以文件路径加载后调 `main()`,不经 import scripts 包)外,本目录不被任何测试引用
-  (复核,在仓库根执行:`grep -rn "scripts/" tests/*.py` → 无输出)。
+  测试会加载本目录的四个脚本(不经 `import scripts` 包):`import_dataset.py`、`run_eval.py`、`check_release.py`
+  分别由 `tests/test_import_dataset.py`、`tests/test_runner.py`、`tests/test_check_release.py` 以文件路径加载后调用;
+  `backup.py` 由 `tests/test_llm.py:314-316` 把 `scripts/` 插进 `sys.path` 后 `from backup import create_backup` 调用 `create_backup()`。
+  `tests/test_layout_css.py:161` 与 `tests/test_pwa.py:189` 会读取 `scripts/browser_smoke.mjs` 正文并对其内容做断言
+  (改该脚本需同步跑这两个测试)。
 
 ## 命令与真实输出
 

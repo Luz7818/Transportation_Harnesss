@@ -23,7 +23,7 @@ function renderCaseTaskPanel(cases) {
   $("#tp-head-slot").innerHTML = `
     <div class="tp-head"><b>${icon("database", 14)} Case 库</b>
       <span class="chip2 plain num">${cases.length}</span>
-      <button class="btn sm ${caseWsMode === "form" ? "" : "secondary"}" onclick="caseWsNew()">${icon("plus", 13)} 沉淀</button>
+      <button class="btn sm secondary" onclick="caseWsNew()">${icon("plus", 13)} 沉淀</button>
       <button class="icon-btn" style="width:24px;height:24px;flex:none" onclick="setTaskCollapsed(true)" title="收起任务区" aria-label="收起任务区">‹</button></div>`;
   $("#tp-list").innerHTML = `
     <div class="tp-tools"><div class="chips">${labels.map(l =>
@@ -504,14 +504,44 @@ function setSideCollapsed(collapsed) {
 }
 function setTaskCollapsed(collapsed) {
   const app = $("#app");
-  const willCollapse = collapsed === undefined ? !app.classList.contains("task-collapsed") : !!collapsed;
+  const wasCollapsed = app.classList.contains("task-collapsed");
+  const willCollapse = collapsed === undefined ? !wasCollapsed : !!collapsed;
   app.classList.toggle("task-collapsed", willCollapse);
+  delete app.dataset.taskAutoCollapsed;   // 显式切换后以 localStorage 为准,手机默认不再覆盖
   try { localStorage.setItem("harness_task_collapsed", willCollapse ? "1" : "0"); } catch {}
+  // ≤960px 纵向堆叠时任务区在文档流顶部(位于 .main 之前):滚到下方再展开会插在视口上方,
+  // 展开时把任务区滚入视口,避免点了顶栏切换钮却什么都没出现
+  if (wasCollapsed && !willCollapse && window.matchMedia("(max-width: 960px)").matches) {
+    $("#taskpanel")?.scrollIntoView({ block: "start" });
+  }
+}
+function syncMobileTaskDefault() {
+  // 手机(≤640)且用户从未显式切换过:任务区默认收起,只读不写 localStorage
+  if (!window.matchMedia("(max-width: 640px)").matches) return;
+  let stored = null;
+  try { stored = localStorage.getItem("harness_task_collapsed"); } catch {}
+  if (stored !== null) return;
+  const app = $("#app");
+  app.classList.add("task-collapsed");
+  app.dataset.taskAutoCollapsed = "1";
 }
 (function initPaneCollapse() {
   let task = "0";
   try { task = localStorage.getItem("harness_task_collapsed") || "0"; } catch {}
   if (task === "1") setTaskCollapsed(true);
+  // 监听注册只在初始化做一次,不放进会被 change 回调再次调用的 syncMobileTaskDefault
+  window.matchMedia("(max-width: 640px)").addEventListener("change", (e) => {
+    if (e.matches) {
+      syncMobileTaskDefault();
+    } else {
+      const app = $("#app");
+      if (app.dataset.taskAutoCollapsed === "1") {
+        app.classList.remove("task-collapsed");
+        delete app.dataset.taskAutoCollapsed;
+      }
+    }
+  });
+  syncMobileTaskDefault();
 })();
 function initAiPanel() {
   let pref = null;
@@ -566,7 +596,7 @@ async function renderAiPanel() {
         ${datasets.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join("")}</select>
       <label>指定路段(可选)</label>
       <select id="asst-segment"></select>
-      <p style="margin:11px 0 0"><button class="btn" style="width:100%" onclick="llmDraft(this)">${icon("spark", 14)} 生成草稿</button></p>
+      <p style="margin:11px 0 0"><button class="btn secondary" style="width:100%" onclick="llmDraft(this)">${icon("spark", 14)} 生成草稿</button></p>
       <div id="asst-editor"></div>
       <div id="asst-drafts"></div>
     </div>
@@ -579,7 +609,7 @@ async function renderAiPanel() {
       <label>评测集</label>
       <select id="asst-dg-evalset">
         ${evalsetOpts.map(e => `<option value="${esc(e.evalset_id)}">${esc(e.evalset_id)}${e.case_count !== "—" ? ` · ${e.case_count} 条` : ""}</option>`).join("")}</select>
-      <p style="margin:11px 0 0"><button class="btn" style="width:100%" onclick="llmDiagnose(this)">${icon("tool", 14)} 生成诊断</button></p>
+      <p style="margin:11px 0 0"><button class="btn secondary" style="width:100%" onclick="llmDiagnose(this)">${icon("tool", 14)} 生成诊断</button></p>
       <div id="asst-diagnosis"></div>
     </div>`;
   await onAsstDatasetChange();
