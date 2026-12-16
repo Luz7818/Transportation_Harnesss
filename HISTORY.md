@@ -839,3 +839,81 @@
 - API 面实测:OpenAPI 31 路径 / 35 操作(`/api/*` 27 路径 / 31 操作);SDK AST 公开方法 30;
   评测资产 18 replaycase / 2 评测集 / 6 数据集 / reports 30;
 - `python -X utf8 ../文档标准/check_docs.py Transportation_Harnesss` → 阻断 无,提醒 无(退出码 0)
+
+## 2026-12-16 · v2.4.1 视觉与体验遗留修复(缺陷修复)
+
+> 版本判定:2.4.0 → 2.4.1(补丁版)。本批全部是缺陷与体验修复:端点/操作数不变(OpenAPI 31 路径 / 35 操作),
+> 无对外契约破坏;`GET /api/reports/{id}` 响应补 `report_id` 属补全既有 EvalResult 契约(与列表项及
+> `/api/eval/run` 保持一致),不构成新增对外能力。
+
+### Added(新增)
+
+- **验证基建扩展(F3)**:`scripts/browser_smoke.mjs` 新增结论条与主操作、Settings 正常态侧桩与真实 403 还原、
+  四站闭环单灯四态状态机与几何断言、视觉与动效基线、三条真实撤销链路(沉淀 case / 草稿确认 / 生成草稿)、
+  toast 可访问性与遮挡救援、键盘 Tab/Enter 与命令面板 ARIA、390 触控热区扫描、1024 任务区列表宽度断言;
+  登录页截图补齐亮暗 × 1440/1024/390 六张并去重;
+- **前端回归守卫**:新增 `tests/test_board_frontend.py`(6 例,经 `tests/fixtures/board_logic_harness.mjs`
+  在 Node vm 跑真实 `app-board.js`)与 `tests/test_release_frontend.py`(39 例);`tests/test_tokens.py` 扩展
+  MATRIX 与静态守卫(含 `--on-primary × --primary-h` 对比度、禁止实色 `--primary/--primary-h` 底写死白字、
+  新组件令牌亮暗成对声明、`--topbar-bg` 不透明/中性阴影、help 色板与 theme-color/manifest 对齐、去 `--hv-*`);
+  `tests/test_layout_css.py`、`tests/test_pwa.py`、`tests/test_webapp.py` 等随批补断言与重基线;
+- **交互与设计能力**:四站闭环单灯四态 `loopStationsModel`(前两站原生 button、后两站 role=group,窄版闭合
+  虚线环 + 编号箭头)、toast 可撤销队列 + 错误抢占 + `hideToast`/`rescueToastOverlap`、看板结论条
+  `setConclusion` 与唯一主操作收敛、同评测集过滤/共享基线差值/失败重试;`tokens.css` 补齐 `--sig-*`、
+  `--baseline-*`、`--scrim`、`--toast-*` 等亮暗成对新组件令牌。
+
+### Changed(变更)
+
+- **视觉地基与去装饰(F1)**:tokens.css 中性面/文字/线收口为石墨中性(亮 `#f4f4f5`/`#ffffff`,暗
+  `#101012`/`#18181b`),`--topbar-bg` 改为不透明同 `--surface`,阴影改中性 rgba;app.css 清除整套 `--hv-*`
+  定义与引用、极光/背景图、顶栏模糊、彩色光环与悬停抬升;help.html 内联色板逐键对齐并去掉顶栏模糊、
+  主按钮高光/辉光与位移;theme-color 与 manifest 同步新中性色;六处非交互数据/装饰不再消费靛蓝动作色
+  (`.rp-score`/`.mini-bar > i`/`.ai-sec > h4 .ico-svg`/`.loopback .lb-label .ico-svg`/`.round`/`.rp-step`);
+  两处主按钮白字改用 `var(--on-primary)`;
+- **结构、动效与可访问性(F2)**:结论先行与唯一主操作落位;Case 行原生 button 化并补期望判定/44px 热区;
+  1024 任务区与 960 触控补齐;cmdk ARIA 与旧文案/旧动效清理完成;闭环纵向降级容器阈值 760px→720px;
+  `app-core.js` 移动端滚动回顶与滚动监听最小修补;
+- **验证收口(F3)**:同步重基线 test_tokens/test_layout_css/test_release_frontend/test_pwa 与 scripts/README;
+  `index.html`/`sw.js` 缓存版本统一递增(`harness-shell-v22`,资源 `?v=` 同步)并移除 hero-bg 预缓存;
+- 版本号 2.4.0 → 2.4.1(五处同步:根 `pyproject.toml` / `sdk/pyproject.toml` /
+  `sdk/harness_client/__init__.py` / `FastAPI(version=)` / `docker-compose.yml` 的 `image:` 标签);
+  `docs/openapi.json` 由 `scripts/export_openapi.py` 重导,`info.version` 随动为 2.4.1,路径/操作无变化;
+  `sdk/dist/` 重建并替换 2.4.0 旧构建(`transportation_harness_sdk-2.4.1-py3-none-any.whl` / `.tar.gz`,
+  wheel METADATA Version 2.4.1、`__version__ = "2.4.1"`);
+- 文档按维护矩阵同步:`AGENTS.md`「当前状态」(538 例 / 23 文件 / 2.4.1 五处同步)、`TODO.md`、
+  `docs/TESTING.md`、`docs/API.md`(详情响应 `report_id` 与样例版本)、`docs/GET-START.md`、
+  `docs/ARCHITECTURE.md`(页面行数、四站数据流口径)、`webapp/README.md`(文件行数/SW 缓存 v22/资产引用/
+  browser_smoke 覆盖)、`scripts/README.md`、`tests/README.md`(23 文件分布与 3 个 fixtures 桩)、
+  `sdk/README.md`、`docs/LLM.md`、`llm/README.md`、`README.md`、`webapp/static/help.html`。
+
+### Fixed(缺陷修复)
+
+- 视觉:极光/渐变文字/毛玻璃/彩色光环/悬停抬升清除;KPI 实色、无 `background-clip` 与侧栏/卡片/按钮
+  回归守卫保持通过;`--on-primary` 亮暗对比度修正;闭环卡纵向降级阈值改 720px(避免真实滚动条挤压误降级);
+- 数据与交互:`GET /api/reports/{id}` 响应补 `report_id`(详情标题/结论/对比/导出依赖)并加回归测试;
+  `findBaselineReport` 在目标版本即当前基线时返回 null、回退报告改标「较上一份报告」;快捷对比按
+  `evalset` 过滤候选、无同集候选时 toast 且不写 sessionStorage preset;`dashOverview`/`renderDashboard`
+  递增 `reportSeq`,迟到成功/失败的报告详情不再覆盖总览工作区与结论;
+- 可访问性与体验:四站闭环单灯四态与键盘可达、toast 读屏/避让/撤销、Case 行期望判定与 44px 热区、
+  390 触控热区与 1024 任务区宽度、登录页平实化与六张截图覆盖、导航/筛选 0ms 与 reduced-motion 回归;
+- 移除 6 处非交互数据/装饰消费 `--primary`(`.rp-score`/`.mini-bar > i`/`.ai-sec > h4 .ico-svg`/
+  `.loopback .lb-label .ico-svg`/`.round`/`.rp-step`),静态回归先红后绿钉住。
+
+### 已知遗留(非阻断)
+
+- 登录失败提示硬编码浅色,亮色对比度 1.66:1(medium);
+- 避让探测范围、linklike 宽度、部分字面色(low)。
+
+### 验证
+
+- 前序验收记录:定向复跑 `tests/test_board_frontend.py`、`tests/test_release_frontend.py`、`tests/test_tokens.py`、
+  `tests/test_layout_css.py` → 198 passed(exit 0);冒烟
+  `node scripts/browser_smoke.mjs --out .zcode/browser-smoke/fix-review-fix` → 检查 174 项:通过 170,
+  失败 0,已知产品缺陷 4;截图 52 张;
+- 本环节实测:`python -X utf8 -m pytest -o addopts="" --collect-only -q` → 538 tests collected(23 个测试
+  文件);`python -X utf8 scripts/export_openapi.py` → OpenAPI 3.1.0 / info.version 2.4.1 / 31 路径(35 操作);
+  `python -X utf8 -m build ./sdk` → 成功产出 2.4.1 wheel 与 sdist;
+  `python -X utf8 -m pytest tests/test_check_release.py tests/test_scripts_readme.py tests/test_webapp.py::TestOpsApi::test_health_exposes_app_version -q`
+  → 9 passed(退出码 0);`python -X utf8 -m ruff check .` → `All checks passed!`(退出码 0);
+  `python -X utf8 ../文档标准/check_docs.py Transportation_Harnesss` → 阻断 无,提醒 无(退出码 0);
+- 全量 `python -m pytest` / `scripts/verify.py` / `scripts/check_release.py` 由发布流程统一执行,本环节未重复运行。

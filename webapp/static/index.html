@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0e111c">
-<meta name="description" content="把大模型时代的评测驱动迭代方法论落地到交通分析:badcase 沉淀为可重放用例,组成版本化评测集,评测 → 定位 → 迭代 → 回归验证的闭环 harness。">
+<meta name="theme-color" content="#f4f4f5">
+<meta name="description" content="把大模型时代的评测驱动迭代方法论落地到交通分析:badcase 沉淀为可重放用例,组成版本化评测集,验证提升且无回归后归档的闭环 harness。">
 <title>Transportation Harness · 交通分析自进化评测系统</title>
 <script>
 /* 主题无闪烁引导:在样式表应用前恢复用户偏好(light/dark) */
@@ -14,8 +14,8 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 <link rel="icon" type="image/svg+xml" href="/static/assets/icon.svg?v=6">
 <link rel="apple-touch-icon" href="/static/assets/apple-touch-icon-180.png?v=6">
 <link rel="manifest" href="/static/manifest.webmanifest">
-<link rel="stylesheet" href="/static/tokens.css?v=5">
-<link rel="stylesheet" href="/static/app.css?v=7">
+<link rel="stylesheet" href="/static/tokens.css?v=6">
+<link rel="stylesheet" href="/static/app.css?v=8">
 </head>
 <body>
 <!-- ===== 启动页(欢迎页) ===== -->
@@ -32,7 +32,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
     <div class="hero-inner">
       <span class="hero-chip"><i class="sigv g"></i><i class="sigv a"></i><i class="sigv r"></i>评测驱动的迭代闭环</span>
       <h1>交通分析<em>自进化</em>评测系统</h1>
-      <p class="hero-slogan">badcase 沉淀为可重放用例 → 组成版本化评测集 → <b>评测 · 定位 · 迭代 · 回归验证</b> 闭环<br>
+      <p class="hero-slogan">badcase 沉淀为可重放用例 → 组成版本化评测集 → <b>验证提升且无回归</b> → 归档报告闭环<br>
         让每一次管线迭代都有数字背书 —— 实测 <b>7.7% → 100%</b>,全程零回归</p>
       <div class="hero-cta">
         <button class="btn-hero primary lg" onclick="enterApp()">进入工作台</button>
@@ -41,7 +41,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
       <div class="hero-stats" id="welcome-stats"></div>
       <div class="feature-row">
         <div class="feat"><div class="f-ico" data-ico="cycle" data-ico-size="21"></div><div class="f-t">评测驱动闭环</div>
-          <p>收集反馈、沉淀 replaycase、批量重放判分、按标签聚类定位失败 —— 六步闭环,每一步都有页面与 API 承接。</p></div>
+          <p>收集反馈、沉淀 replaycase、组成评测集、重放验证、归档报告 —— 四站闭环,每一站都有页面与 API 承接。</p></div>
         <div class="feat"><div class="f-ico" data-ico="activity" data-ico-size="21"></div><div class="f-t">自进化迭代纪律</div>
           <p>基线测量 → 最多 2 轮迭代 → 逐轮验证「提升且无回归」,收益 &lt;5% 即收束;进化时间线回放每一次得分爬升。</p></div>
         <div class="feat"><div class="f-ico" data-ico="shield" data-ico-size="21"></div><div class="f-t">回归守护</div>
@@ -86,7 +86,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
       <div id="login-err"></div>
       <button class="btn" onclick="doLogin(this)">登 录</button>
       <div id="login-hint">初始口令只打印一次(未设 <code>ADMIN_PASSWORD</code> 时随机生成);改掉口令之前业务接口保持 403,登录后请立即「改密」</div>
-      <div class="login-foot"><span class="linklike" onclick="showWelcome()">← 返回欢迎页</span></div>
+      <div class="login-foot"><button class="linklike" type="button" onclick="showWelcome()">← 返回欢迎页</button></div>
     </div>
   </div>
 </div>
@@ -145,7 +145,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 <div class="main" id="scroll-area">
   <header class="topbar">
     <button class="topbar-panetoggle" onclick="setTaskCollapsed()" title="展开 / 收起任务区" aria-label="展开或收起任务区"><span class="ico-svg" data-ico="panelLeft" data-ico-size="16"></span></button>
-    <div><div class="topbar-title"><img class="mobile-brand" src="/static/assets/icon.svg?v=6" alt="Transportation Harness"><h2 id="page-title">评测看板</h2></div><div class="sub" id="page-sub">评测驱动迭代:基线 → 最多 2 轮 → 验证无回归 → 归档报告</div></div>
+    <div><div class="topbar-title"><img class="mobile-brand" src="/static/assets/icon.svg?v=6" alt="Transportation Harness"><h2 id="page-title">评测看板</h2></div><div class="sub" id="page-sub">四站闭环:badcase → 评测集 → 验证 → 归档</div></div>
     <div class="chipbar">
       <button class="topbar-cmdk" onclick="openCmdk()" title="命令面板(Ctrl/⌘+K)">
         <svg class="ico-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -203,7 +203,7 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
   </div>
 </div>
 
-<div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden inert></div>
 <div id="api-progress"></div>
 
 <!-- ===== 通用确认弹窗(替代原生 confirm,样式与动效全局一致) ===== -->
@@ -220,8 +220,8 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 
 <div id="cmdk-mask" class="cmdk-mask hidden">
   <div class="cmdk">
-    <input id="cmdk-input" placeholder="搜索页面、报告,或输入命令…" autocomplete="off">
-    <div class="cmdk-list" id="cmdk-list"></div>
+    <input id="cmdk-input" role="combobox" aria-controls="cmdk-list" aria-expanded="false" aria-autocomplete="list" placeholder="搜索页面、报告,或输入命令…" autocomplete="off">
+    <div class="cmdk-list" id="cmdk-list" role="listbox" aria-label="命令与页面"></div>
     <div class="cmdk-foot">
       <span class="grp"><span class="kbd">↑</span><span class="kbd">↓</span>选择</span>
       <span class="grp"><span class="kbd">↵</span>打开</span>
@@ -240,7 +240,6 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
     <div class="rp-chips" id="rp-chips"></div>
     <div class="rp-step" id="rp-step"></div>
     <div class="rp-actions">
-      <button class="btn sm secondary" id="rp-pause" onclick="replayTogglePause()">⏸ 暂停</button>
       <button class="btn sm secondary" onclick="replayStart(true)">↺ 重新播放</button>
       <button class="btn sm" onclick="closeReplay()">关闭</button>
     </div>
@@ -266,8 +265,8 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 </aside>
 <button id="back-top" class="back-top" title="回到顶部">↑</button>
 
-<script src="/static/app-core.js?v=4"></script>
-<script src="/static/app-board.js?v=3"></script>
-<script src="/static/app-manage.js?v=5"></script>
+<script src="/static/app-core.js?v=5"></script>
+<script src="/static/app-board.js?v=4"></script>
+<script src="/static/app-manage.js?v=6"></script>
 </body>
 </html>

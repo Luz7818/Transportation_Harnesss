@@ -4,22 +4,24 @@
    颜色对比度(文字 4.5:1、outline/图标等非文字 3:1)由 tests/test_tokens.py 逐格断言,改色值先过它。 */
 /* ================= 设计令牌 ================= */
 :root {
-  --bg: #f4f5f8;
+  /* 石墨中性底:亮色为 zinc 中性灰阶(#f4f4f5 页面底 / #ffffff 卡片面) */
+  --bg: #f4f4f5;
   --surface: #ffffff;
-  --line: #e3e7f0;
-  --line-2: #d2d8e8;
+  --line: #e4e4e7;
+  --line-2: #d4d4d8;
   /* 文字四级阶:t3 辅助 / t4 仅占位与禁用。两级都按「落在最浅的消费底上仍 ≥4.5:1」取值(亮色下限在 --chip-bg),
      所以 t4 比常见的占位灰更深、离 t3 更近;改值先过 tests/test_tokens.py */
-  --t1: #131722; --t2: #3f4a63; --t3: #566180; --t4: #636e89;
-  --primary: #4f46e5; --primary-h: #4338ca; --primary-soft: #eef1ff;
+  --t1: #18181b; --t2: #3f3f46; --t3: #52525b; --t4: #5e5e66;
+  --primary: #4f46e5; --primary-h: #4338ca; --primary-soft: #eef2ff;
   --accent: #4f46e5;
   --ok: #057a46; --ok-soft: #e7f6ef;
   --warn: #b54708; --warn-soft: #fef4e6;
   --bad: #b42318; --bad-soft: #feecea;
-  --side-1: #10131f; --side-2: #181c2b;
+  /* 侧栏两主题同为深色石墨,暗表不覆盖 */
+  --side-1: #101012; --side-2: #18181b;
   /* 侧栏家族(两主题同值):侧栏在亮暗主题下都是深色,所以同 --side-1/--side-2 只在此定义一次、暗表不覆盖。
      --side-text 导航项文字 | --side-label 导航分组标签 | --side-ico 导航图标 | --side-active-bg 激活项实色底 */
-  --side-text: #a5b0cc; --side-label: #7c86aa; --side-ico: #7c86aa; --side-active-bg: #2a2e5c;
+  --side-text: #d4d4d8; --side-label: #a1a1aa; --side-ico: #a1a1aa; --side-active-bg: #27272a;
   /* 焦点 outline 实色(2px 实线用;非文字,对 --surface/--bg ≥3:1)。--focus-side 是侧栏内的同款:亮主题
      --primary 对侧栏只有 2.94/2.69,不够 3:1,故独立取值;侧栏两主题同为深色所以取值相同,仍按亮暗成对在暗表重复声明 */
   --focus: #4f46e5; --focus-side: #818cf8;
@@ -35,7 +37,7 @@
   --lv-e-bg: #feecea; --lv-e-fg: #b42318; --lv-e-dot: #f04438;
   --r-lg: 14px; --r-md: 10px; --r-sm: 8px;
   /* 动效令牌:强 ease-out 为 UI 默认;屏内移动/变形用 in-out;drawer 曲线用于面板推拉;
-     spring 曲线用于「释放回弹」类 transform(悬停抬起/松开复位),只过冲一次即收敛 */
+     spring 曲线用于「释放回弹」类 transform(按压/松开复位),只过冲一次即收敛 */
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-in-out: cubic-bezier(.77, 0, .175, 1);
   --ease-drawer: cubic-bezier(.32, .72, 0, 1);
@@ -71,17 +73,26 @@
      消费写法 font-variant-numeric: var(--tnum);app.css 14 处字面值本批已换 var 引用 */
   --tnum: tabular-nums;
   /* 组件级语义令牌(明/暗主题各自取值) */
-  --topbar-bg: rgba(255,255,255,.72);
-  --thead-bg: #f8f9fd; --row-hover: #f4f7fd; --row-line: #edf0f8;
-  --chip-bg: #eff1f9; --track: #e9edf6; --round-bg: #f8fafd;
-  --sk1: #eaeef8; --sk2: #f5f7fc;
-  --loop-line: #ccd4e4; --soft-line: #e2e6ff; --hint-border: #dfe3ff;
-  --sb-thumb: #c5cde0; --surface-2: #f4f6fb; --chart-grid: #e9edf6;
+  --topbar-bg: #ffffff;   /* 不透明,与 --surface 同值 */
+  --thead-bg: #fafafa; --row-hover: #f4f4f5; --row-line: #ebebee;
+  --chip-bg: #ececef; --track: #e4e4e7; --round-bg: #fafafa;
+  --sk1: #e4e4e7; --sk2: #f4f4f5;
+  --loop-line: #d4d4d8; --soft-line: #c7c7cc; --hint-border: #d4d4d8;
+  --sb-thumb: #c7c7cc; --surface-2: #f4f4f5; --chart-grid: #e4e4e7;
   --info: #175cd3; --info-soft: #eaf1fd;
-  /* 带色阴影:色相随品牌,比纯灰更「贵」;md 加大扩散半径形成悬浮感 */
-  --shadow-xs: 0 1px 2px rgba(23,26,44,.06);
-  --shadow-sm: 0 1px 2px rgba(23,26,44,.05), 0 4px 12px -4px rgba(64,70,140,.10);
-  --shadow-md: 0 2px 6px -2px rgba(23,26,44,.08), 0 18px 44px -12px rgba(64,70,140,.24);
+  /* 中性阴影:纯石墨灰 rgba(24,24,27),不带任何品牌色相;xs 贴边卡片 / sm 卡片与浮起 / md 悬浮层 */
+  --shadow-xs: 0 1px 2px rgba(24,24,27,.06);
+  --shadow-sm: 0 1px 2px rgba(24,24,27,.05), 0 4px 12px -4px rgba(24,24,27,.10);
+  --shadow-md: 0 2px 6px -2px rgba(24,24,27,.08), 0 18px 44px -12px rgba(24,24,27,.18);
+  /* 组件级扩展令牌(亮暗成对;F2/F3/F5 消费):四站信号灯四态 | 基线标牌 | 遮罩 | toast */
+  --sig-g: #057a46; --sig-a: #b54708; --sig-r: #b42318; --sig-off: #71717a;
+  --baseline-fg: #057a46; --baseline-soft: #e7f6ef;
+  --scrim: rgba(9,9,11,.55);
+  --toast-bg: #18181b; --toast-fg: #fafafa;
+  --toast-err-bg: #3f1513; --toast-err-fg: #fecaca;
+  --toast-ico: #34d399; --toast-ico-err: #fda29b;
+  --toast-action: #a5b4fc; --toast-action-hover: #ffffff;
+  --toast-hover-bg: rgba(255,255,255,.10);   /* 撤销按钮悬停底(浮在深色 toast 上的半透明提亮) */
 }
 /* linear() 弹簧采样(easings linear() 生成器同法等距采样 65 点):
    欠阻尼二阶弹簧阶跃响应 x(t) = 1 − e^(−ζωn·t)·(cos(ωd t) + ζωn/ωd·sin(ωd t)),ωd = ωn√(1−ζ²)
@@ -102,20 +113,21 @@
 }
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e111c; --surface: #151928; --surface-2: #1a1f30;
-  --line: #262c44; --line-2: #323c58;
-  --t1: #e7ebf6; --t2: #c3cbe2; --t3: #919cb9; --t4: #8a96b8;
+  /* 石墨中性底:暗色为 zinc 中性灰阶(#101012 页面底 / #18181b 卡片面) */
+  --bg: #101012; --surface: #18181b; --surface-2: #1f1f23;
+  --line: #27272a; --line-2: #3f3f46;
+  --t1: #fafafa; --t2: #d4d4d8; --t3: #a1a1aa; --t4: #9999a3;
   --primary: #818cf8; --primary-h: #a5b4fc; --primary-soft: rgba(129,140,248,.15);
   --ok: #34d399; --ok-soft: rgba(52,211,153,.13);
   --warn: #fbbf24; --warn-soft: rgba(251,191,36,.13);
   --bad: #f87171; --bad-soft: rgba(248,113,113,.13);
-  --on-primary: #0e111c; --on-bad: #0e111c; --bad-h: #fca5a5;   /* 危险按钮:暗色改深字压亮底,悬停底随之提亮 */
-  --topbar-bg: rgba(11,16,30,.66);
-  --thead-bg: #182032; --row-hover: #19223a; --row-line: #1f2942;
-  --chip-bg: #1a1f30; --track: #262c44; --round-bg: #131826;
-  --sk1: #161d30; --sk2: #1d2740;
-  --loop-line: #313e5c; --soft-line: rgba(129,140,248,.3); --hint-border: rgba(129,140,248,.35);
-  --sb-thumb: #2c3654; --chart-grid: #262c44;
+  --on-primary: #101012; --on-bad: #101012; --bad-h: #fca5a5;   /* 危险按钮:暗色改深字压亮底,悬停底随之提亮 */
+  --topbar-bg: #18181b;   /* 不透明,与 --surface 同值 */
+  --thead-bg: #1c1c1f; --row-hover: #1f1f23; --row-line: #27272a;
+  --chip-bg: #27272a; --track: #27272a; --round-bg: #1c1c1f;
+  --sk1: #1f1f23; --sk2: #27272a;
+  --loop-line: #3f3f46; --soft-line: rgba(255,255,255,.22); --hint-border: rgba(255,255,255,.22);
+  --sb-thumb: #3f3f46; --chart-grid: #27272a;
   --info: #6ea8fe; --info-soft: rgba(110,168,254,.13);
   --accent: #818cf8;
   --focus: #818cf8; --focus-side: #818cf8;   /* --focus-side 两主题同值(侧栏恒为深色),按亮暗成对在此重复声明 */
@@ -127,4 +139,12 @@ html[data-theme="dark"] {
   --shadow-xs: 0 1px 2px rgba(0,0,0,.4);
   --shadow-sm: 0 1px 2px rgba(0,0,0,.45), 0 4px 14px -4px rgba(0,0,0,.42);
   --shadow-md: 0 2px 6px -2px rgba(0,0,0,.5), 0 18px 44px -12px rgba(0,0,0,.6);
+  --sig-g: #34d399; --sig-a: #fbbf24; --sig-r: #f87171; --sig-off: #8a8a94;
+  --baseline-fg: #34d399; --baseline-soft: rgba(52,211,153,.13);
+  --scrim: rgba(0,0,0,.62);
+  --toast-bg: #27272a; --toast-fg: #fafafa;
+  --toast-err-bg: #451a18; --toast-err-fg: #fecaca;
+  --toast-ico: #34d399; --toast-ico-err: #fda29b;
+  --toast-action: #a5b4fc; --toast-action-hover: #ffffff;
+  --toast-hover-bg: rgba(255,255,255,.10);
 }

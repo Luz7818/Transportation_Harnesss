@@ -109,7 +109,7 @@ _EVOLVE_LOCK = threading.Lock()  # 自进化循环全库读写,不允许并发�
 _AUTH_STORE = auth_mod.load_store()
 _MAX_BODY_BYTES = 1024 * 1024    # 请求体上限 1MB(B9),超限直接 413
 
-app = FastAPI(title="交通分析自进化 Harness", version="2.4.0")
+app = FastAPI(title="交通分析自进化 Harness", version="2.4.1")
 
 
 # OpenAPI 安全方案:鉴权在中间件里做,FastAPI 感知不到,这里显式声明,
@@ -828,7 +828,8 @@ def api_evolution(evolution_id: str) -> dict:
 @app.get("/api/reports/{report_id}", tags=["reports"])
 def api_report(report_id: str) -> dict:
     try:
-        return storage.load_report(report_id)
+        payload = storage.load_report(report_id)
+        return {**payload, "report_id": report_id}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except FileNotFoundError as exc:

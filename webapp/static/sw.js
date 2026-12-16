@@ -13,24 +13,22 @@
 
 "use strict";
 
-const SHELL_CACHE = "harness-shell-v21";
+const SHELL_CACHE = "harness-shell-v22";
 const API_CACHE = "harness-api-v1";
 
 const SHELL_ASSETS = [
   "/",
   "/help",
-  "/static/tokens.css?v=5",
-  "/static/app.css?v=7",
-  "/static/app-core.js?v=4",
-  "/static/app-board.js?v=3",
-  "/static/app-manage.js?v=5",
+  "/static/tokens.css?v=6",
+  "/static/app.css?v=8",
+  "/static/app-core.js?v=5",
+  "/static/app-board.js?v=4",
+  "/static/app-manage.js?v=6",
   "/static/assets/icon.svg?v=6",
   "/static/assets/icon-192.png?v=6",
   "/static/assets/icon-512.png?v=6",
   "/static/assets/icon-maskable-512.png?v=6",
   "/static/assets/apple-touch-icon-180.png?v=6",
-  "/static/assets/hero-bg.svg?v=6",
-  "/static/assets/hero-bg-light.svg?v=6",
   "/static/assets/banner.svg?v=6",
   "/static/assets/texture-light.svg?v=6",
   "/static/assets/texture-dark.svg?v=6",

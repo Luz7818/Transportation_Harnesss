@@ -36,20 +36,20 @@ Python SDK、CLI 四个客户端，默认全程离线确定性（LLM 走 Mock）
 - `llm/` 是增强层不是依赖层：任何 LLM 功能失败都有确定性降级路径，不配 Key 系统照常跑。
 - 三端客户端只走 HTTP API，不直接 import 后端模块（小程序天然如此，SDK 也是）。
 
-## 数据流：一次闭环的三段旅程
+## 数据流：一次闭环的四站旅程
 
 ```
-沉淀 case（第 1–2 步）
+沉淀 case（badcase 反馈站）
   用户反馈 → 看板「Case 管理」表单 / 小程序提交 / POST /api/cases
           → （可选）AI 草稿 POST /api/llm/drafts → 人工确认才入库
           → cases/<标签>/rc-xxxx.json，同时追加进 evalsets 清单
 
-跑评测（第 3 步）
+跑评测（评测集 → 验证站）
   scripts/run_eval.py --version v2 / 看板「运行评测」/ POST /api/eval/run
   → runner 重放 evalset 全部 case → pipeline/versions.py 出分析结果
   → judge 按 case.checks 逐条判分 → reports/report_<v>_<ts>.json 归档
 
-自进化（第 4–6 步）
+自进化与归档（验证站 → 归档）
   python -m harness.evolve / 看板「运行完整自进化循环」/ POST /api/evolve/run
   → 测基线 v0 → 逐版本验证：提升且无回归才合入，收益 <5% 即停，最多 2 轮
   → reports/evolution_<ts>.json + report_evolution_<ts>.md 归档
@@ -63,7 +63,7 @@ Python SDK、CLI 四个客户端，默认全程离线确定性（LLM 走 Mock）
 | `harness/` | 评测框架（领域无关） | `paths.py`（项目根定位,exe 模式读 `HARNESS_HOME`）/ `models.py` / `storage.py` / `runner.py` / `judge.py` / `report.py` / `evolve.py` / `activity.py` |
 | `pipeline/` | 被测对象 | `versions.py` 一处登记 `PIPELINES`/`CHANGELOG`；`data/*.json` 6 个情景数据集（数据即场景，代码不含工况） |
 | `llm/` | LLM 层（可选装配） | `runtime.py`、`judge.py`（`conclusion_quality`）、`workflows.py`、`store.py`、`mocks.py` |
-| `webapp/` | HTTP 服务 + 前端 | `app.py` 全部端点与鉴权中间件、`auth.py`、`settings.py`；`static/` 无构建前端:应用壳 `index.html`(271 行纯 HTML)+ `tokens.css`/`app.css` 样式两表 + `app-core/board/manage.js` 脚本三件(按此顺序加载)+ `help.html` + `sw.js` PWA |
+| `webapp/` | HTTP 服务 + 前端 | `app.py` 全部端点与鉴权中间件、`auth.py`、`settings.py`；`static/` 无构建前端:应用壳 `index.html`(272 行纯 HTML)+ `tokens.css`/`app.css` 样式两表 + `app-core/board/manage.js` 脚本三件(按此顺序加载)+ `help.html` + `sw.js` PWA |
 | `cases/` | replaycase 库 | 按失败标签分目录，一 case 一 JSON |
 | `evalsets/` | 评测集清单 | `case_ids` 顺序即重放顺序 |
 | `reports/` | 归档产物 | `report_<v>_<时间>.json`、`evolution_*.json`、`report_evolution_*.md` |

@@ -72,7 +72,7 @@ LLMRuntime(配置:LLM_BASE_URL/LLM_API_KEY/LLM_MODEL,环境变量)
 
 两个编排好的工作流,LLM 只出现在可校验的步骤上:
 
-**工作流 A:坏例沉淀助手**(闭环第 1-2 步加速)
+**工作流 A:坏例沉淀助手**(badcase 反馈站加速)
 
 ```
 反馈原文 + 数据集 + 路段 → [LLM: 起草] → Schema 校验
@@ -81,7 +81,7 @@ LLMRuntime(配置:LLM_BASE_URL/LLM_API_KEY/LLM_MODEL,环境变量)
 → 正式 replaycase + 加入评测集
 ```
 
-**工作流 B:失败诊断**(闭环第 4 步加速)
+**工作流 B:失败诊断**(验证站加速)
 
 ```
 重放评测(真实运行,非缓存) → 失败清单
@@ -146,7 +146,7 @@ python webapp/app.py
 
 **零新增依赖**:HTTP 用 stdlib `urllib`,无 openai SDK 锁定 —— 换供应商只改环境变量。
 
-**测试**:`tests/test_llm.py` 覆盖 49 个用例 —— Runtime 配置/缓存/审计/JSON 解析容错、
+**测试**:`tests/test_llm.py` 覆盖 55 个用例 —— Runtime 配置/缓存/审计/JSON 解析容错、
 HTTP 畸形输出与异常重试/502 治理、提示词字符预算与截断标记、字段归一与未送评审尾项防幻觉、
 LLMJudge 打分与故障降级、草稿工作流(编号递增/校验拒绝)、诊断工作流(分标签归因/
 全通过短路/幻觉过滤)、API 全链路(草稿 → 确认 → 入库 → 重复确认 409 / 非法等级 400)。

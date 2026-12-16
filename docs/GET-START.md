@@ -35,7 +35,7 @@ ruff --version
 
 ```
 0.141.1 0.52.4 0.28.1 12.3.0 8.3.5
-2.4.0
+2.4.1
 ruff 0.16.7
 ```
 
@@ -85,7 +85,7 @@ curl http://127.0.0.1:8765/api/health
 ```
 
 ```json
-{"status":"ok","app_version":"2.4.0","auth_mode":"open","default_credentials":false,
+{"status":"ok","app_version":"2.4.1","auth_mode":"open","default_credentials":false,
  "versions":["v0","v1","v2","v3"],"case_count":18,"evalset_count":2,"report_count":30}
 ```
 
@@ -233,7 +233,7 @@ rc-0009/rc-0010、v2 全过）、通过集单调不减、关键数值抽查（v2
 
 ## 5. 把一条 badcase 沉淀为可重放用例
 
-这是闭环的第 1–2 步，做完这条用例就进库并进评测集，之后每次评测都会重放它。
+这是 badcase 反馈站的工作，做完这条用例就进库并进评测集，之后每次评测都会重放它。
 
 1. **准备**：按第 3 节把服务起起来（演示用 `AUTH_MODE=open` 免登录；真实部署按凭据方式带
    `X-API-Token` 或登录后拿 Cookie）。
@@ -436,7 +436,7 @@ python scripts/verify.py
 python scripts/check_release.py
 ```
 
-通过标准：`All checks passed!`、`423 passed`、末行 `VERIFY PASS`、末行 `RELEASE CHECK PASS`，
+通过标准：`All checks passed!`、`538 passed`、末行 `VERIFY PASS`、末行 `RELEASE CHECK PASS`，
 四条退出码都是 0。这四条就是 CI 的全部步骤；动了端点还要 `python scripts/export_openapi.py`
 重导规范并同步 `docs/API.md`、`webapp/static/help.html`、`sdk/`。各项改动对应跑什么，
 见 [AGENTS.md](../AGENTS.md) 的「改动后的验证」。

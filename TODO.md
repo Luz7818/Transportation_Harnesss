@@ -5,8 +5,8 @@
 
 ## 当前进度
 
-- 正在做：无——「v2.4.0 发布定稿」（三轮施工与复审收口：H1/U1/B2/FX/B1/U2/B3/U10/U11 + 复审修复，版本五处同步、文档与 SDK 构建产物对齐）已完成（2026-12-16，见 HISTORY）
-- 下一个：v2.4.1 首批——H2 与 B6（资产写入安全：同秒归档覆盖、case 沉淀非原子、取号回收、草稿确认竞态；与 B5 同改 `harness/storage.py` 与 `webapp/app.py`）；其后 B16/B17、B7/B9/B10/B12/H3/H4/H5、U9/U3/U6/U5/U4、视觉结构项（结论先行/闭环卡）与 U7/W/F1 等遗留项（清单见 HISTORY v2.4.0「未做」）
+- 正在做：无——「v2.4.1 视觉与体验遗留修复」（F1 视觉地基与去装饰 / F2 结构、动效与可访问性 / F3 验证基建与收口 + 复审验收修复，版本五处同步、文档与 SDK 构建产物对齐）已完成（2026-12-16，见 HISTORY）
+- 下一个：下一批——H2 与 B6（资产写入安全：同秒归档覆盖、case 沉淀非原子、取号回收、草稿确认竞态；与 B5 同改 `harness/storage.py` 与 `webapp/app.py`）；其后 B16/B17、B7/B9/B10/B12/H3/H4/H5、U9/U3/U6/U5/U4、U7/W 与小程序 wxss 对齐等遗留项（清单见 HISTORY v2.4.0「未做」与 v2.4.1「已知遗留」）
 
 ## 任务计划
 
@@ -22,6 +22,7 @@
 
 ## 完成记录
 
+- [x] v2.4.1 视觉与体验遗留修复:F1 视觉地基与去装饰(石墨中性令牌/topbar 不透明/去 --hv-* 与极光背景图/顶栏模糊/光环/悬停抬升/help 色板逐键对齐/theme-color 与 manifest 同步)+ F2 结构、动效与可访问性(结论先行与唯一主操作/同评测集过滤/共享基线差值/失败重试、四站闭环单灯四态 loopStationsModel、toast 可撤销队列+错误抢占+遮挡救援、Case 行原生 button 与期望判定/44px 热区、1024 任务区与 960 触控、cmdk ARIA 与旧文案动效清理)+ F3 验证基建与收口(browser_smoke 扩展与六张登录截图去重、测试重基线与新增 test_release_frontend/test_board_frontend 守卫、SW 缓存 v22 与 hero-bg 取消预缓存)+ 复审验收修复(主按钮改用 --on-primary、闭环纵向降级阈值 720px、报告详情补 report_id、基线回退改标「较上一份报告」、快捷对比按评测集过滤、总览竞态 reportSeq、六处非交互装饰不再消费 --primary);版本 2.4.0→2.4.1 五处同步、docs/openapi.json 重导、sdk/dist 2.4.1 wheel/sdist 重建、文档对齐、测试 538 例/23 文件 —— 2026-12-16(见 HISTORY)
 - [x] v2.4.0 发布定稿(三轮施工与复审收口):H1 判分与重放健壮性(metric 容差 1e-9 / 判分器异常只判该检查 / 数据集非 OSError 异常与 OSError 统一文案不露绝对路径 / 空评测集 400 与 CLI 退出码 1)+ U1 设计令牌对比度实测压到 AA 与 9 个语义令牌 + B2 数据集摄取校验收口(CSV 多列/非数组 segments/数值边界/utf-8-sig/captured_at)+ FX 启动单点、AbortError 与 SW 预缓存一致性 + B1 LLM 输出与调用健壮性(MAX_PROMPT_CHARS/字段校验/重试异常/诊断预算与归一/防幻觉)+ U2 焦点环/占位符/暗色状态胶囊/筛选选中态 + B3 compose 标签与 check_release 五处断言/部署入口补课 + U10 主操作收敛与对比页空态行动入口 + U11 手机 390 首屏与导航收口;复审修复 showApp 页签衔接、浏览器冒烟 3.15 等待、scripts/README 引用与手机任务区展开滚动;版本 2.3.0→2.4.0 五处同步、docs/openapi.json 重导、sdk/dist 2.4.0 wheel/sdist 重建、文档对齐、测试 423 例/21 文件 —— 2026-12-16(见 HISTORY)
 - [x] v2.3.0 收口批:数据集溯源字段贯通(`list_datasets` 增回 `source`/`captured_at` 经 `/api/datasets` 透出)+ 数据集摄取 CLI `scripts/import_dataset.py`(CSV/JSON 校验原子写,落地「新数据源」扩展点)+ `/api/compare` 跨评测集守卫(400 + 看板下拉按 A 侧评测集过滤)+ `harness-client compare` 子命令(回归退出码 1,「CI 里守回归」落地)+ 看板体验批(`--ease-spring` 弹簧曲线 / 主题切换 VT 圆形揭示 / 缓存穿透)—— 2026-11-09(见 HISTORY)
 - [x] 令牌归仓批2:动效时长散值贴梯收权(app.css 79 处+help.html 12 处,行占比 26%→59%,非豁免散值行清零)+ tokens.css 扩静态全 token 单源(字号阶九档 R1/间距九档 R3/tnum R9,tnum 随批消费 14 处)+ 删 --hv-fico-bg 死令牌两处 + SW shell v14/css v=3 缓存穿透 —— 2026-11-12(核查报告批2,见 HISTORY)

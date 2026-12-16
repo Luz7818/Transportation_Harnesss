@@ -15,14 +15,33 @@ async function renderCases() {
   if (box) {
     box.innerHTML = `<div class="skeleton" style="height:96px"></div><div class="skeleton" style="height:190px"></div>`;
   }
-  const [cases, datasets] = await Promise.all([api("/api/cases"), api("/api/datasets")]);
+  setConclusion("正在加载 Case 库…", null);
+  let cases, datasets, evalsets;
+  try {
+    [cases, datasets, evalsets] = await Promise.all([
+      api("/api/cases"), api("/api/datasets"), api("/api/evalsets").catch(() => [])]);
+  } catch (e) {
+    window.__casesCache = [];
+    if (box) box.innerHTML = `<div class="card">${emptyBox("alert", "Case 库加载失败", esc(e.message))}</div>`;
+    setConclusion(`Case 库加载失败:${esc(e.message)}`, "重试", () => renderCases(), "请检查服务连接后重试");
+    return;
+  }
   window.__casesCache = cases;
   window.__caseDatasets = datasets;
-  const latest = cases[0] || null;
+  if (!evalsetOptions.length && evalsets.length) evalsetOptions = evalsets;  // 直接落到 cases 页也能拿到评测集清单
+  const latest = [...cases].sort((a, b) => {
+    const ta = String(a.created_at || ""), tb = String(b.created_at || "");
+    if (ta !== tb) return tb.localeCompare(ta);
+    return String(b.case_id || "").localeCompare(String(a.case_id || ""));
+  })[0] || null;
+  const setInfo = (evalsets || []).find(e => e.evalset_id === currentEvalset)
+    || evalsetOptions.find(e => e.evalset_id === currentEvalset) || null;
+  const setCount = setInfo && setInfo.case_count != null ? setInfo.case_count : "—";
+  const latestJudge = latest ? (caseJudgeInfo(latest).text || "—") : "";
   setConclusion(
-    `Case 库共 ${cases.length} 条可重放用例${latest ? `,最新 ${esc(latest.case_id)}(期望 ${esc((latest.checks || []).find(k => k.type === "classify")?.expected || "—")})` : ""} · 持续沉淀回归资产`,
+    `Case 库共 ${cases.length} 条可重放用例${latest ? `,最新 ${esc(latest.case_id)}(期望判定 ${esc(latestJudge)})` : ""} · 当前评测集 ${esc(currentEvalset)} 收录 ${esc(String(setCount))} 条`,
     "沉淀用例", () => caseWsNew(),
-    `当前评测集 ${esc(currentEvalset)} · 基线 ${esc(currentBaseline)} · 最近动态 ${latest ? esc(fmtTs(latest.created_at || "")) : "—"}`);
+    `当前评测集 ${esc(currentEvalset)} · 基线 ${esc(currentBaseline)} · 最近沉淀 ${latest ? esc(fmtTs(latest.created_at || "")) : "—"}`);
   renderCaseTaskPanel(cases);
   renderCaseWorkspace(cases);
 }
@@ -36,13 +55,35 @@ function renderCaseTaskPanel(cases) {
       <button class="icon-btn" style="width:24px;height:24px;flex:none" onclick="setTaskCollapsed(true)" title="收起任务区" aria-label="收起任务区">‹</button></div>`;
   $("#tp-list").innerHTML = `
     <div class="tp-tools"><div class="chips">${labels.map(l =>
-      `<span class="chip2 ${l === caseFilter ? "" : "plain"} click" onclick="setFilter('${esc(l)}')">${esc(l)}</span>`).join("")}</div></div>
+      `<button type="button" class="chip2 ${l === caseFilter ? "" : "plain"} click" onclick="setFilter('${esc(l)}')">${esc(l)}</button>`).join("")}</div></div>
     <div class="tp-search"><input id="case-search" value="${esc(caseSearch)}" autocomplete="off"
       placeholder="搜索 case / 标题 / 标签…" oninput="setCaseSearch(this.value)"></div>
     <div id="tp-items"></div>`;
   renderCaseItems(cases);
   $("#tp-foot").style.display = "";
   $("#tp-foot").textContent = "cases/ 按失败标签分目录,一个 case 一个 JSON 文件,可直接纳入 git 管理。";
+}
+/* Case 行期望判定:classify.expected 与 metric.expected(0 合法)存在才渲染;tol 不展示;两者皆无整组不渲染 */
+function caseJudgeInfo(c) {
+  const checks = (c && c.checks) || [];
+  const lv = checks.find(k => k && k.type === "classify");
+  const met = checks.find(k => k && k.type === "metric" && k.expected !== null && k.expected !== undefined);
+  const parts = [], text = [];
+  if (lv && lv.expected !== null && lv.expected !== undefined) {
+    parts.push(lvPill(lv.expected));
+    text.push(String(lv.expected));
+  }
+  if (met) {
+    const target = met.field || met.segment || "";
+    const val = String(met.expected);
+    parts.push(`<span class="ti-metric num" title="${esc(target ? target + " 期望 " : "期望 ")}${esc(val)}">${esc(val)}</span>`);
+    text.push(`${target ? target + " " : ""}${val}`);
+  }
+  return { html: parts.join(""), text: text.join(" · "), has: parts.length > 0 };
+}
+function caseJudgeHtml(c) {
+  const j = caseJudgeInfo(c);
+  return j.has ? `<span class="ti-judge"><span class="ti-judge-lb">期望判定</span>${j.html}</span>` : "";
 }
 /* 搜索键入只重绘条目区,不重建输入框:焦点与输入法组合态不丢 */
 function renderCaseItems(cases) {
@@ -52,17 +93,18 @@ function renderCaseItems(cases) {
   const shown = cases.filter(c => (caseFilter === "全部" || c.label === caseFilter)
     && (!kw || c.case_id.toLowerCase().includes(kw) || c.title.toLowerCase().includes(kw)
       || c.label.toLowerCase().includes(kw) || (c.dataset_name || "").toLowerCase().includes(kw)));
-  box.innerHTML = shown.length ? shown.map(c => {
-    const lv = (c.checks || []).find(k => k.type === "classify");
-    return `<div class="tp-item is-archived ${selectedCaseId === c.case_id ? "sel" : ""}" onclick="selectCase('${esc(c.case_id)}')">
-      <div class="ti-top"><span class="ti-id">${esc(c.case_id)}</span>
-        <span class="ti-title" title="${esc(c.title)}">${esc(c.title)}</span></div>
-      <div class="ti-meta">${lv && lv.expected ? lvPill(lv.expected) : ""}<span>${esc(c.label)}</span>
-        <span style="opacity:.5">·</span>
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.dataset_name)}</span>
-        <input type="checkbox" class="row-sel" title="加入批量选择" ${caseSel.has(c.case_id) ? "checked" : ""}
-          onclick="event.stopPropagation()" onchange="toggleSel('${esc(c.case_id)}', this.checked)"></div>
-    </div>`; }).join("")
+  box.innerHTML = shown.length ? shown.map(c => `
+    <div class="tp-item is-archived ${selectedCaseId === c.case_id ? "sel" : ""}">
+      <button type="button" class="ti-row" onclick="selectCase('${esc(c.case_id)}')">
+        <span class="ti-top"><span class="ti-id">${esc(c.case_id)}</span>
+          <span class="ti-title" title="${esc(c.title)}">${esc(c.title)}</span></span>
+        <span class="ti-meta">${caseJudgeHtml(c)}<span class="ti-label">${esc(c.label)}</span>
+          <span class="ti-ds">${esc(c.dataset_name)}</span></span>
+      </button>
+      <label class="row-sel-hit" title="加入批量选择"><input type="checkbox" class="row-sel"
+        aria-label="加入批量选择 ${esc(c.case_id)}" ${caseSel.has(c.case_id) ? "checked" : ""}
+        onchange="toggleSel('${esc(c.case_id)}', this.checked)"></label>
+    </div>`).join("")
     : `<div class="tp-empty">${kw ? `没有匹配「${esc(caseSearch.trim())}」的 case` : "该标签下暂无 case<br>切换标签,或点上方「沉淀」新建"}</div>`;
 }
 function setCaseSearch(v) { caseSearch = v; renderCaseItems(window.__casesCache || []); }
@@ -81,7 +123,8 @@ function setFilter(label) {
   renderCaseTaskPanel(window.__casesCache || []);   // 筛选即时更新(0ms),不做行位 VT 动画
 }
 function refreshCasesIfVisible() {
-  if (!views.app.classList.contains("hidden") && $("#tab-cases").classList.contains("active")) renderCases();
+  if (!views.app.classList.contains("hidden") && $("#tab-cases").classList.contains("active")) return renderCases();
+  return null;
 }
 
 function renderCaseWorkspace(cases) {
@@ -100,7 +143,7 @@ function renderCaseForm() {
     <div id="case-batch"></div>
     <div class="card is-draft">
       <h3><span class="h-ico">${icon("plus", 16)}</span>沉淀新的 replaycase</h3>
-      <p class="desc">闭环第 1-2 步:把线上反馈转化为可重放的评测用例 —— 输入 + 期望结论 + 判分规则,保存后自动加入当前评测集。</p>
+      <p class="desc">badcase 反馈站:把线上反馈转化为可重放的评测用例 —— 输入 + 期望结论 + 判分规则,保存后自动加入当前评测集。</p>
       <div class="row3">
         <div><label>标题</label><input id="c-title" maxlength="80" placeholder="例:学府路应判为拥堵而非严重拥堵"></div>
         <div><label>失败标签</label><input id="c-label" list="label-list" maxlength="20" placeholder="选择或输入新标签">
@@ -117,7 +160,7 @@ function renderCaseForm() {
       <input id="c-notes" maxlength="200" placeholder="例:用户点踩,该路段 V/C 已超 0.9…">
       <div id="c-ref"></div>
       <div id="c-err"></div>
-      <p style="margin:16px 0 0"><button class="btn" onclick="createCase(this)">${icon("database", 15)} 沉淀为 replaycase 并加入评测集</button></p>
+      <p style="margin:16px 0 0"><button class="btn secondary" id="case-submit" onclick="createCase(this)">${icon("database", 15)} 沉淀为 replaycase 并加入评测集</button></p>
     </div>`;
   renderBatchBar();
   onFormDatasetChange();
@@ -217,7 +260,7 @@ async function onFormSegmentChange() {
     const sat = row.saturation === null || row.saturation === undefined ? "—" : row.saturation;
     $("#c-ref").innerHTML = `<div class="hint">${icon("bulb", 15)}<span>参考:当前 v2 对 ${esc(seg)} 的判定为 ${lvPill(row.classification)}
       ,饱和度 <b class="num">${sat}</b>
-      <button class="btn sm secondary" style="height:24px;padding:0 10px;font-size:11.5px" onclick="adoptRef('${esc(row.classification)}', ${row.saturation ?? "null"})">沿用该判定</button>
+      <button class="btn sm secondary" onclick="adoptRef('${esc(row.classification)}', ${row.saturation ?? "null"})">沿用该判定</button>
       (也可按人工结论修改)</span></div>`;
   } catch { $("#c-ref").innerHTML = ""; }
 }
@@ -231,13 +274,12 @@ function adoptRef(level, sat) {
   }
   toast(`已沿用参考判定:${level}${sat !== null && sat !== undefined ? ` · 饱和度 ${sat}` : ""}`);
 }
-/* 校验失败标记:边框标红 + 摇晃;任意输入即摘除标记 */
+/* 校验失败标记:边框标红;任意输入即摘除标记 */
 function flagInvalid(el) {
   if (!el) return;
   el.classList.add("invalid");
-  el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake");
 }
-document.addEventListener("input", e => { if (e.target.classList) e.target.classList.remove("invalid"); });
+document.addEventListener("input", e => { if (e.target && e.target.classList) e.target.classList.remove("invalid"); });
 
 async function createCase(btn) {
   const title = $("#c-title").value.trim(), seg = $("#c-segment").value;
@@ -260,17 +302,29 @@ async function createCase(btn) {
     };
     const out = await api("/api/cases", body);
     const cid = out.case.case_id;
+    let undoBusy = false, undone = false;
     toast(`已沉淀 ${cid}${out.added_to_evalset ? " 并加入评测集" : ""}`, false, {
       actionLabel: "撤销", duration: 8000,
       onAction: async () => {
+        if (undoBusy || undone) return;
+        undoBusy = true;
         try {
           await api("/api/cases/" + encodeURIComponent(cid), null, "DELETE");
+          undone = true;
+          if (caseSel.has(cid)) caseSel.delete(cid);
           toast(`已撤销 ${cid}`);
-          await renderCases(); loadHealth();
-        } catch (e) { toast(e.message, true); }
+          await refreshCasesIfVisible(); loadHealth();
+        } catch (e) {
+          if (e.status === 404) {   // 幂等:已不存在视为已撤销
+            undone = true;
+            if (caseSel.has(cid)) caseSel.delete(cid);
+            toast(`已撤销 ${cid}`);
+            await refreshCasesIfVisible(); loadHealth();
+          } else toast(e.message, true);
+        } finally { undoBusy = false; }
       },
     });
-    await renderCases(); loadHealth();
+    await refreshCasesIfVisible(); loadHealth();
   });
 }
 async function deleteCase(caseId) {
@@ -326,7 +380,7 @@ function settingItemHtml(e) {
     <div class="st-edit">
       <input id="in-${e.key}" type="${e.secret ? "password" : "text"}"
         autocomplete="${e.secret ? "new-password" : "off"}" spellcheck="false" placeholder="${ph}">
-      <button class="btn sm" onclick="saveSetting('${e.key}', this)">保存</button>
+      <button class="btn sm secondary" onclick="saveSetting('${e.key}', this)">保存</button>
       <button class="btn sm secondary" onclick="clearSetting('${e.key}', this)"${clearDisabled}
         title="从 .env 中删除该行并回落默认行为">清空</button>
     </div>
@@ -389,12 +443,13 @@ async function renderSettings() {
   box.innerHTML = `<div class="skeleton" style="height:112px"></div>
     <div class="skeleton" style="height:150px"></div><div class="skeleton" style="height:150px"></div>
     <div class="skeleton" style="height:150px"></div>`;
+  setConclusion("正在读取运行时配置…", null);
   let snap;
   try {
     snap = await api("/api/settings");
   } catch (e) {
     settingsSnap = null;
-    setConclusion(`配置读取受限:${esc(e.message)}`, null, null,
+    setConclusion(`配置读取受限:${esc(e.message)}`, "重新读取", () => renderSettings(),
       `当前基线 ${esc(currentBaseline)} · 评测集 ${esc(currentEvalset)}`);
     box.innerHTML = settingsDeniedCard(e);
     return;
@@ -402,9 +457,20 @@ async function renderSettings() {
   settingsSnap = snap;
   const _items = settingItems(snap);
   const _explicit = _items.filter(e => e.source !== "default");
+  const _pending = snap.restart_pending_keys || [];
+  const pendingTxt = _pending.length
+    ? ` · 待重启生效 ${_pending.length} 项(${_pending.map(esc).join(" / ")})` : " · 无待重启项";
   setConclusion(
-    `配置就绪态:${_explicit.length}/${_items.length} 项已显式配置,热生效 ${(snap.hot_reloaded || []).length} 项`,
-    "保存配置", () => { const first = box.querySelector(".st-edit input"); if (first) first.focus(); },
+    `配置就绪态:${_explicit.length}/${_items.length} 项显式配置 · 热生效 ${(snap.hot_reloaded || []).length} 项 · 需重启 ${(snap.requires_restart || []).length} 项${pendingTxt}`,
+    "填写配置",
+    () => {
+      const items = settingItems(settingsSnap || {});
+      const firstDefault = items.find(e => e.source === "default") || items[0];
+      const input = firstDefault ? document.getElementById(`in-${firstDefault.key}`) : null;
+      if (!input) return;
+      try { input.scrollIntoView({ block: "center", inline: "nearest" }); } catch {}
+      input.focus();   // 静态高亮由 .st-item:focus-within 提供,不依赖任何动画
+    },
     `当前基线 ${esc(currentBaseline)} · 评测集 ${esc(currentEvalset)} · 服务端 .env 托管`);
   const groups = [
     ["hot_reloaded", "热生效项", "cycle", "保存后立即生效,无需重启(当前为 LLM 智能层相关配置)"],
@@ -455,10 +521,6 @@ function repaintSetting(key) {
   const entry = settingsSnap && settingItems(settingsSnap).find(e => e.key === key);
   if (!row || !entry) { renderSettings(); return; }   // 快照里找不到该项:整页兜底重绘
   row.outerHTML = settingItemHtml(entry);
-  const next = $(`#st-${key}`);
-  if (!next) return;
-  next.classList.add("flash");
-  setTimeout(() => next.classList.remove("flash"), 1200);
 }
 function savedHint(key, out) {
   // 生效时机只看服务端返回的分区,前端不猜哪些键热生效
@@ -511,6 +573,7 @@ function clearSetting(key, btn) { return putSetting(key, "", btn); }
 /* ============ AI 常驻右栏(智能助手:LLM 层,原独立页并入) ============ */
 let asstDatasets = [];
 let asstDraft = null;
+let asstEditorSeq = 0;   // 草稿编辑器令牌:确认/撤销完成时只改写仍停留本次草稿的编辑器
 
 function setAiOpen(open) {
   const panel = $("#aipanel");
@@ -525,14 +588,9 @@ function setAiOpen(open) {
   try { localStorage.setItem("harness_ai_open", willOpen ? "1" : "0"); } catch {}
 }
 function setSideCollapsed(collapsed) {
-  // 收起 = 列宽切到 64px 图标轨;内容形态由容器查询按实际宽度自适应
+  // 收起 = 列宽切到 64px 图标轨;内容形态由容器查询按实际宽度自适应(即时切换,不做淡出定时)
   const willCollapse = collapsed === undefined ? panePx("side") > 100 : !!collapsed;
   setPaneWidth("side", willCollapse ? 64 : 248);
-  // 滑动期间淡出文字类内容,宽度到位后随档位淡回,避免中途跳变
-  const sb = document.querySelector(".sidebar");
-  sb.classList.add("side-fading");
-  clearTimeout(setSideCollapsed._t);
-  setSideCollapsed._t = setTimeout(() => sb.classList.remove("side-fading"), 300);
 }
 function setTaskCollapsed(collapsed) {
   const app = $("#app");
@@ -649,6 +707,7 @@ async function renderAiPanel() {
 }
 function showAsstEditor(d) {
   asstDraft = d;
+  asstEditorSeq++;
   $("#asst-editor").innerHTML = `
     <div class="ai-draft is-draft">
       <div style="font-size:12px;font-weight:700">${icon("spark", 13)} 草稿 ${esc(d.draft_id)}
@@ -693,7 +752,42 @@ async function llmDraft(btn) {
       complaint, dataset_name: $("#asst-dataset").value,
       segment_id: $("#asst-segment").value || null });
     showAsstEditor(d); await renderAsstDrafts();
-    toast(`草稿 ${d.draft_id} 已生成,请人工确认后入库`);
+    const draftId = d.draft_id;
+    let undoBusy = false, undone = false;
+    toast(`草稿 ${draftId} 已生成,请人工确认后入库`, false, {
+      actionLabel: "撤销", duration: 8000, key: "draft:" + draftId,
+      onAction: async () => {
+        if (undoBusy || undone) return;
+        undoBusy = true;
+        try {
+          // 先确认草稿仍为 pending 再删除,已确认入库的草稿不可撤销
+          const list = await api("/api/llm/drafts");
+          const cur = (Array.isArray(list) ? list : []).find(x => x.draft_id === draftId);
+          if (!cur || cur.status !== "pending") {
+            toast(`草稿 ${draftId} 已确认入库,不能撤销`, true);
+            return;
+          }
+          await api("/api/llm/drafts/" + encodeURIComponent(draftId), null, "DELETE");
+          undone = true;
+          if (asstDraft && asstDraft.draft_id === draftId) {
+            asstDraft = null; asstEditorSeq++;
+            const ed = $("#asst-editor"); if (ed) ed.innerHTML = "";
+          }
+          toast(`已撤销草稿 ${draftId}`);
+          await renderAsstDrafts();
+          await refreshCasesIfVisible();
+        } catch (e) {
+          if (e.status === 404) {   // 幂等:草稿已不存在也清理编辑器
+            undone = true;
+            if (asstDraft && asstDraft.draft_id === draftId) {
+              asstDraft = null; asstEditorSeq++;
+              const ed = $("#asst-editor"); if (ed) ed.innerHTML = "";
+            }
+            await renderAsstDrafts();
+          } else toast(e.message, true);
+        } finally { undoBusy = false; }
+      },
+    });
   });
 }
 async function llmLoadDraft(id) {
@@ -702,30 +796,53 @@ async function llmLoadDraft(id) {
 }
 async function llmConfirmDraft(btn) {
   if (!asstDraft) return;
+  const draftId = asstDraft.draft_id;
+  const token = asstEditorSeq;
   await withBusy(btn, async () => {
-    const out = await api(`/api/llm/drafts/${encodeURIComponent(asstDraft.draft_id)}/confirm`, {
+    const out = await api(`/api/llm/drafts/${encodeURIComponent(draftId)}/confirm`, {
       title: $("#asst-t").value, label: $("#asst-l").value, expected_level: $("#asst-lv").value });
     const cid = out.case.case_id;
+    invalidateToast("draft:" + draftId);   // 该 draft 旧的生成 toast 失效
+    let undoBusy = false, undone = false;
     toast(`已沉淀 ${cid} 并加入评测集`, false, {
       actionLabel: "撤销", duration: 8000,
       onAction: async () => {
+        if (undoBusy || undone) return;
+        undoBusy = true;
         try {
+          // 只撤销 case,不改 draft 状态(不恢复 pending、不删已确认草稿)
           await api("/api/cases/" + encodeURIComponent(cid), null, "DELETE");
+          undone = true;
           toast(`已撤销 ${cid}`);
-          await renderAsstDrafts(); refreshCasesIfVisible(); loadHealth();
-        } catch (e) { toast(e.message, true); }
+          await refreshCasesIfVisible(); loadHealth();
+        } catch (e) {
+          if (e.status === 404) {   // 幂等
+            undone = true;
+            toast(`已撤销 ${cid}`);
+            await refreshCasesIfVisible(); loadHealth();
+          } else toast(e.message, true);
+        } finally { undoBusy = false; }
       },
     });
-    $("#asst-editor").innerHTML = `<div class="hint ok">${icon("check", 15)}<span>
-      草稿已确认为 <b>${esc(out.case.case_id)}</b>,已加入评测集 —— 可回评测看板重跑自进化验证效果。</span></div>`;
-    asstDraft = null; await renderAsstDrafts(); refreshCasesIfVisible(); loadHealth();
+    // 仅当编辑器仍停在本次草稿时才替换提示;用户已切到其它/新草稿则不覆盖
+    if (asstEditorSeq === token && asstDraft && asstDraft.draft_id === draftId) {
+      asstDraft = null;
+      const ed = $("#asst-editor");
+      if (ed) ed.innerHTML = `<div class="hint ok">${icon("check", 15)}<span>
+      草稿已确认为 <b>${esc(cid)}</b>,已加入评测集 —— 可回评测看板重跑自进化验证效果。</span></div>`;
+      asstEditorSeq++;
+    }
+    await renderAsstDrafts(); await refreshCasesIfVisible(); loadHealth();
   });
 }
 async function llmDiscardDraft(id) {
   if (!await askConfirm(`删除草稿 ${id}?`, "草稿删除后不可恢复;已确认入库的 case 不受影响。")) return;
   try { await api("/api/llm/drafts/" + encodeURIComponent(id), null, "DELETE"); }
   catch (e) { toast(e.message, true); return; }
-  if (asstDraft && asstDraft.draft_id === id) { asstDraft = null; $("#asst-editor").innerHTML = ""; }
+  if (asstDraft && asstDraft.draft_id === id) {
+    asstDraft = null; asstEditorSeq++;
+    const ed = $("#asst-editor"); if (ed) ed.innerHTML = "";
+  }
   await renderAsstDrafts();
 }
 async function llmDiagnose(btn) {

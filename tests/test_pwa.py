@@ -120,11 +120,16 @@ class TestShellConsistency:
             assert not missing, f"{name} 引用了未预缓存的资源(须与 SHELL_ASSETS 逐字一致): {missing}"
 
     def test_app_css_background_urls_are_precached(self):
+        """app.css 的背景图为实色改造后可为 0 引用;若仍有 url("/static/…"),必须在 SHELL_ASSETS 中。"""
         assets = set(_shell_assets())
         urls = _css_static_urls((STATIC / "app.css").read_text(encoding="utf-8"))
-        assert urls, "app.css 没有解析到 url(\"/static/…\") 背景引用"
         missing = sorted(urls - assets)
         assert not missing, f"app.css 引用了未预缓存的背景资源: {missing}"
+
+    def test_unreferenced_hero_bg_is_not_precached(self):
+        """已无 CSS 引用的 hero-bg* 不再进预缓存清单(资产文件保留,靠 SHELL_CACHE 失效旧壳)。"""
+        shell = " ".join(_shell_assets())
+        assert "hero-bg" not in shell, f"SHELL_ASSETS 仍含已无人引用的 hero-bg 条目: {shell}"
 
     def test_manifest_icons_and_shortcuts_are_precached(self):
         assets = set(_shell_assets())

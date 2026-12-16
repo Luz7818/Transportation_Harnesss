@@ -204,7 +204,7 @@ cases/evalsets/reports,拨测频率别配得太高;编排器探针请用下面�
 ```jsonc
 {
   "status": "ok",
-  "app_version": "2.4.0",
+  "app_version": "2.4.1",
   "auth_mode": "login",
   "default_credentials": true,   // true = 初始口令未改:业务接口处于 403 门禁状态(见「鉴权方式」第 0 步)
   "versions": ["v0", "v1", "v2"],
@@ -218,7 +218,7 @@ cases/evalsets/reports,拨测频率别配得太高;编排器探针请用下面�
 不会因资产或权限问题失败——重启判定用它,避免误杀;`uptime_s` 可用于识别反复崩溃重启。
 
 ```jsonc
-{ "status": "alive", "app_version": "2.4.0", "uptime_s": 86400 }
+{ "status": "alive", "app_version": "2.4.1", "uptime_s": 86400 }
 ```
 
 ### GET /readyz — 就绪探针(readiness)
@@ -231,10 +231,10 @@ Dockerfile 与 docker-compose 的 healthcheck 即指向此端点。
 
 ```jsonc
 // 200
-{ "status": "ready", "app_version": "2.4.0",
+{ "status": "ready", "app_version": "2.4.1",
   "checks": { "cases": true, "evalsets": true, "reports": true, "datasets": true } }
 // 503(存储卷未挂载/权限不足时)
-{ "status": "not_ready", "app_version": "2.4.0",
+{ "status": "not_ready", "app_version": "2.4.1",
   "checks": { "cases": false, "evalsets": true, "reports": true, "datasets": true },
   "detail": "存储目录未就绪:cases" }
 ```
@@ -472,7 +472,7 @@ Markdown + JSON 报告。请求体可省略(兼容旧客户端,默认 baseline=v
 
 ### GET /api/reports/{report_id} — 单份报告详情
 
-返回与 `/api/eval/run` 相同的完整 EvalResult 结构。错误:`404` 报告不存在。
+返回与 `/api/eval/run` 相同的完整 EvalResult 结构(响应补带 `report_id`,与列表项一致;看板详情标题/结论/对比/导出依赖该字段)。错误:`404` 报告不存在。
 
 ### GET /api/evolutions — 自进化运行记录(时间倒序)
 

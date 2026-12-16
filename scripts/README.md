@@ -20,7 +20,7 @@
 | `check_release.py` | 发布一致性断言(CI 第四步):版本号五处同步(含 `docker-compose.yml` 的 `image:` 标签) + `docs/openapi.json` 无漂移 | 不写(只读) | 任一断言失败退出码 1;`__init__.py` 的版本直接读源码文件,不经 import(环境里可能装着旧包) |
 | `probe_live.py` | 线上只读探针:`GET $LIVE_HEALTH_URL`,断言在线且 `default_credentials=false` | 不写(只读,不携带凭据) | 服务地址从环境变量读,不入库;失败退出码 1,给 GitHub Actions 的 Live Probe 用 |
 | `import_dataset.py` | 数据集摄取 CLI:读 CSV/JSON → 校验 → 原子写数据集(「新数据源」扩展点的落地面,见 ARCHITECTURE.md §10) | `pipeline/data/<name>.json`(幂等覆盖) | `--source` 必填,写 `source` 与 `captured_at` 溯源字段;schema 按现有合法资产(segments 可空、scenario 可选、volume 可 null、有路段时 8 字段必填,数值非负且有限,其中 lane_count 为不小于 1 的整数、capacity_per_lane 与 free_flow_speed 大于 0,segment_id 唯一);captured_at 只认 YYYY-MM-DD HH:MM;非 UTF-8 输入退出码 2;校验失败退出码 2 并逐条报具体字段;复用 `storage._safe_name`/`_write_json` |
-| `browser_smoke.mjs` | 真实浏览器回归冒烟:只用 Node 内置模块,经 DevTools Protocol 驱动无头 Chrome/Edge,把登录、看板、五个视图切换、侧栏/主题/AI 面板/弹窗/toast、一次评测、沉淀一条 case、三档宽度 × 亮暗主题、reduced-motion 各走一遍 | 仓库内不写;只写 `--out <目录>` 下的截图 `<视图>-<light\|dark>-<宽度>.png` 与 `summary.json` | 本目录唯一会起服务的脚本,运行 `node scripts/browser_smoke.mjs --out <目录>`(要 Node 22+,浏览器路径可用 `CHROME_PATH` 指定);照 `packaging/exe_entry.py` 的数据家目录做法在系统临时目录建 `HARNESS_HOME`(`cases/`、`evalsets/`、`pipeline/data/`、`webapp/static/` 复制副本进去,`reports/` 留空),服务子进程只拿测试凭据、不带 LLM 变量(走离线 Mock),不读写仓库里的评测资产;stdout 末行固定 `SMOKE_JSON {...}`,失败项为 0 才退出码 0,基线上就有的产品缺陷登记在脚本内 `KNOWN_FAILURES`;无论成败,退出前都关掉服务与浏览器、删除临时目录 |
+| `browser_smoke.mjs` | 真实浏览器回归冒烟:只用 Node 内置模块,经 DevTools Protocol 驱动无头 Chrome/Edge,把登录(亮暗 × 1440/1024/390 六张登录页截图)、看板、五个视图切换、侧栏/主题/AI 面板/弹窗/toast、一次评测、沉淀一条 case(含判定展示与撤销)、三档宽度 × 亮暗主题、结论条与主操作、四站闭环状态机与几何、视觉/动效/键盘/触控断言、Settings 正常态侧桩与真实 403 还原、可逆操作撤销链路、reduced-motion 各走一遍 | 仓库内不写;只写 `--out <目录>` 下的截图 `<视图>-<light\|dark>-<宽度>.png` 与 `summary.json` | 本目录唯一会起服务的脚本,运行 `node scripts/browser_smoke.mjs --out <目录>`(要 Node 22+,浏览器路径可用 `CHROME_PATH` 指定);照 `packaging/exe_entry.py` 的数据家目录做法在系统临时目录建 `HARNESS_HOME`(`cases/`、`evalsets/`、`pipeline/data/`、`webapp/static/` 复制副本进去,`reports/` 留空),服务子进程只拿测试凭据、不带 LLM 变量(走离线 Mock),不读写仓库里的评测资产;stdout 末行固定 `SMOKE_JSON {...}`,失败项为 0 才退出码 0,基线上就有的产品缺陷登记在脚本内 `KNOWN_FAILURES`;无论成败,退出前都关掉服务与浏览器、删除临时目录 |
 
 ## 和谁打交道
 
@@ -39,9 +39,9 @@
   改 `import_dataset.py` → `python -m pytest tests/test_import_dataset.py -q`(其夹具把 `storage.DATA_DIR` monkeypatch 到临时目录,不会写真实 `pipeline/data/`)。
   测试会加载本目录的四个脚本(不经 `import scripts` 包):`import_dataset.py`、`run_eval.py`、`check_release.py`
   分别由 `tests/test_import_dataset.py`、`tests/test_runner.py`、`tests/test_check_release.py` 以文件路径加载后调用;
-  `backup.py` 由 `tests/test_llm.py:314-316` 把 `scripts/` 插进 `sys.path` 后 `from backup import create_backup` 调用 `create_backup()`。
-  `tests/test_layout_css.py:161` 与 `tests/test_pwa.py:189` 会读取 `scripts/browser_smoke.mjs` 正文并对其内容做断言
-  (改该脚本需同步跑这两个测试)。
+  `backup.py` 由 `tests/test_llm.py` 把 `scripts/` 插进 `sys.path` 后 `from backup import create_backup` 调用 `create_backup()`。
+  `tests/test_layout_css.py`、`tests/test_pwa.py` 与 `tests/test_release_frontend.py` 会读取 `scripts/browser_smoke.mjs` 正文并对其内容做断言
+  (改该脚本需同步跑这三个测试,并先跑 `node --check scripts/browser_smoke.mjs`)。
 
 ## 命令与真实输出
 
@@ -166,7 +166,7 @@ python scripts/import_dataset.py 样例.json --source "合成快照"   # --name 
   `SEED_V0_PASSED = {"rc-0013"}`、`SEED_V1_FAILED = {"rc-0009", "rc-0010"}`、`EXPECT_V2_GLOBAL_INDEX = 0.7944`（`TOL = 0.005`）。
   为了让某次改动变绿去动它们等于拆门禁；要动得同时复核 `cases/` 与 `pipeline/data/`（见 [AGENTS.md](../AGENTS.md) 关键约定 10）。
   核对（在仓库根执行）：`grep -n "^SEED_\|^EXPECT_V2\|^TOL" scripts/verify.py` → 5 行。
-- 7 个脚本开头那行 `sys.path.insert(0, 仓库根)` 不能删：`python scripts/x.py` 只把 `scripts/` 放进 `sys.path[0]`，
+- 8 个脚本开头那行 `sys.path.insert(0, 仓库根)` 不能删：`python scripts/x.py` 只把 `scripts/` 放进 `sys.path[0]`，
   删掉它连在仓库根跑都直接 `ModuleNotFoundError: No module named 'harness'`；`pyproject.toml` 给 `scripts/*.py`
   开的 `E402` 豁免正是为这行「先插路径再 import 项目包」准备的。
 - `generate_pwa_icons.py` 覆盖的是 6 个**已入库**文件（`webapp/static/assets/` 下 4 个 PNG 加 `logo-lockup.svg`、`banner.svg`）：

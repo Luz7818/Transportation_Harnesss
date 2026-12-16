@@ -125,19 +125,38 @@ class TestAiRail:
 
 
 class TestNarrowWorkbench:
+    def test_loop_breakpoint_leaves_room_for_scrollbar_and_window_chrome(self):
+        """真实 1440 视口(innerWidth=1440/窗口 1440)下滚动条 10px + 窗口 chrome 会把闭环卡内容盒压到
+        ~733–755px;原来的 760px 阈值让真实 1440 退回单列纵向。阈值必须 ≤720px 才留出余量。"""
+        hit = re.search(r"@container\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.loop-ring", APP_CSS)
+        assert hit, "app.css 找不到闭环四站的 @container (max-width: …) 容器查询"
+        threshold = int(hit.group(1))
+        assert threshold <= 720, (
+            f"闭环纵向降级阈值 {threshold}px 过高:真实 1440 视口闭环卡内容盒仅约 733–755px,"
+            "会退回单列纵向而非四列环路")
+
     def test_loop_ring_becomes_vertical_line_in_narrow_container(self):
-        """窄容器闭环改纵向站线:保留站名与副标题,不隐藏回流回路。"""
+        """窄容器闭环改纵向站线:保留站名与副标题,不隐藏回流回路,方向标记由 → 改 ↓。"""
         assert "nowrap" in _values(APP_CSS, ".station .s-title", "white-space"), (
             "宽容器内闭环站名不应折行")
-        blocks = _at_blocks(APP_CSS, "@container (max-width: 760px)")
-        assert len(blocks) == 1, f"app.css 应有且只有一段 @container (max-width: 760px),实际 {len(blocks)} 段"
+        arrow_sels = ".station:not(:last-child)::after"
+        arrows = _values(APP_CSS, arrow_sels, "content")
+        assert '"→"' in arrows, "宽容器闭环站应带右向方向标记 content: \"→\""
+        blocks = _at_blocks(APP_CSS, "@container (max-width: 720px)")
+        assert len(blocks) == 1, f"app.css 应有且只有一段 @container (max-width: 720px),实际 {len(blocks)} 段"
         narrow = blocks[0]
         assert _values(narrow, ".loop-ring", "grid-template-columns") == ["1fr"], (
-            "≤760 容器闭环未转纵向站线")
+            "≤720 容器闭环未转纵向站线")
         assert _values(narrow, ".station .s-sub", "display") == [], (
-            "≤760 容器不得隐藏站点副标题/站名")
+            "≤720 容器不得隐藏站点副标题/站名")
         assert not _values(narrow, ".loopback", "display"), (
-            "≤760 容器不得隐藏回流回路")
+            "≤720 容器不得隐藏回流回路")
+        assert _values(narrow, arrow_sels, "content") == ['"↓"'], (
+            "≤720 容器闭环方向标记应改为向下 ↓")
+        assert any("dashed" in v for v in _values(narrow, ".loop-ring::before", "border")), (
+            "≤720 容器闭环仍应保留虚线车道环")
+        assert _values(narrow, ".station", "display") == ["grid"], (
+            "≤720 容器站点应转网格布局(灯头 + 站名/副标题两行)")
 
     def test_case_form_row3_switches_to_two_columns_in_narrow_container(self):
         """容器 ≤520px 时三列表单改两列,输入框不再被压到 ~110px。"""
@@ -150,6 +169,59 @@ class TestNarrowWorkbench:
     def test_input_placeholder_truncates_with_ellipsis(self):
         assert _values(APP_CSS, "input::placeholder, textarea::placeholder", "text-overflow") == ["ellipsis"], (
             "输入框占位文字被裁时缺少省略号")
+
+
+class TestTaskpanelNarrow:
+    def test_taskpanel_width_capped_at_240_under_1200(self):
+        """≤1200px 档(含 1024 平板)任务区宽度收窄到 ≤240,不与主区争宽。"""
+        blocks = _at_blocks(APP_CSS, "@media (max-width: 1200px)")
+        assert len(blocks) == 1, f"app.css 应有且只有一段 @media (max-width: 1200px),实际 {len(blocks)} 段"
+        narrow = blocks[0]
+        assert _values(narrow, ".taskpanel", "--task-w") == ["min(var(--pane-task, 272px), 240px)"], (
+            "≤1200px .taskpanel 的 --task-w 应收窄为 min(var(--pane-task, 272px), 240px)")
+        assert _values(narrow, ".taskpanel", "width") == ["var(--task-w)"], (
+            "≤1200px .taskpanel 宽度应取 --task-w")
+
+
+class TestTouchTargets:
+    TOUCH = "var(--touch, 44px)"
+
+    @staticmethod
+    def _declared(body: str) -> dict[str, str]:
+        out = {}
+        for decl in body.split(";"):
+            name, sep, value = decl.partition(":")
+            if sep:
+                out[name.strip()] = " ".join(value.split())
+        return out
+
+    def test_960_touch_rule_covers_key_controls(self):
+        """>=44px 热区规则覆盖关键按钮/输入/触屏选择器;.btn-hero/.toast-act/.back-top 等缺一不可。"""
+        blocks = _at_blocks(APP_CSS, "@media (max-width: 960px)")
+        assert len(blocks) == 1, f"app.css 应有且只有一段 @media (max-width: 960px),实际 {len(blocks)} 段"
+        narrow = blocks[0]
+        rules = [(sel, self._declared(body)) for sel, body in _blocks(narrow)]
+        min_h = " ".join(sel for sel, d in rules if d.get("min-height") == self.TOUCH)
+        min_w = " ".join(sel for sel, d in rules if d.get("min-width") == self.TOUCH)
+        for selector in (".btn", ".btn.sm", ".icon-btn", ".theme-btn", ".linklike", ".topbar-panetoggle",
+                         ".topbar-cmdk", ".chip2.click", ".nav-item", ".mobile-menu-btn",
+                         ".toast-act", ".diff-toggle", ".back-top", ".btn-hero:not(.lg)",
+                         ".cmdk-item", "details summary", ".tp-item", ".station.click",
+                         "input:not([type=checkbox])", "select", "textarea", ".login-card input"):
+            assert selector in min_h, f"≤960px 缺少 {selector} 的 44px 最小高度规则"
+        for selector in (".icon-btn", ".theme-btn", ".topbar-panetoggle", ".mobile-menu-btn",
+                         ".toast-act", ".diff-toggle", ".cmdk-item", ".btn-hero:not(.lg)"):
+            assert selector in min_w, f"≤960px 缺少 {selector} 的 44px 最小宽度规则"
+        assert _values(narrow, ".back-top", "width") == [self.TOUCH]
+        assert _values(narrow, ".back-top", "height") == [self.TOUCH]
+
+    def test_case_row_checkbox_hit_area_is_44px(self):
+        """Case 行复选框热区 .row-sel-hit 固定 44×44(不随行内按钮尺寸缩小)。"""
+        bodies = [body for sel, body in _blocks(APP_CSS) if sel == ".tp-item .row-sel-hit"]
+        assert bodies, "app.css 缺少 .tp-item .row-sel-hit 规则"
+        decls = self._declared(bodies[-1])
+        assert decls.get("width") == self.TOUCH and decls.get("height") == self.TOUCH, (
+            f".tp-item .row-sel-hit 应为 44×44 热区,实际 {decls.get('width')}×{decls.get('height')}")
 
 
 class TestAiPanelDefault:

@@ -17,14 +17,14 @@
 | `settings.py` | `.env` 的读、掩码、校验、原子写与写前备份；`SETTING_SPECS` 是键的唯一元数据来源（是否密钥 / 是否需重启 / 说明 / 示例） | 谁能访问由 `app.py::_settings_actor()` 决定，本模块不含 HTTP 或鉴权代码 |
 | `__init__.py` | 空 | 包标记 |
 | `auth.json` | 本机账号库（口令哈希 + 会话签名密钥 `secret` + `default_credentials` 标记） | **已 gitignore，严禁提交**；删掉重启会重建并随机生成新初始口令 |
-| `static/index.html` | 应用壳：欢迎页 + 登录页 + 三栏工作台（5 个页签，侧栏/任务区可收起为图标轨）+ 常驻 AI 面板 + 命令面板 + 深浅主题（全站同步） | 271 行纯 HTML；样式与脚本全部外链（下 5 行），主题引导脚本仍内联（防闪烁） |
-| `static/tokens.css` | 设计令牌唯一事实源：色板/灰阶/圆角/动效曲线/时长阶梯/字号阶/间距九档/tnum/阴影/焦点环，亮暗两表逐键对仗 | 123 行；改主题先改这里 |
-| `static/app.css` | 组件样式：工作台/弹层/动效/响应式/容器查询降级 | 1508 行；依赖 tokens.css，必须后于令牌表加载 |
-| `static/app-core.js` | 基础设施层：图标库/工具（api/toast/confirm/动效助手）/主题/视图分流与登录/健康检查/命令面板/点击轨道环/导航/面板拖拽/PWA 注册 | 828 行；三个脚本按 core → board → manage 顺序加载 |
-| `static/app-board.js` | 评测主线渲染：评测看板/版本对比/分析提交/进化回放/报告详情与快捷对比/全局快捷键 | 811 行 |
-| `static/app-manage.js` | 资产与辅助渲染：Case 管理/设置/AI 助手右栏 + 页签接线（`TASK_RENDERERS`/`renderers`）与 `boot()` 启动 | 714 行；接线表依赖前两个文件的渲染函数，**必须最后加载** |
+| `static/index.html` | 应用壳：欢迎页 + 登录页 + 三栏工作台（5 个页签，侧栏/任务区可收起为图标轨）+ 结论条 + 常驻 AI 面板 + 命令面板 + 深浅主题（全站同步） | 272 行纯 HTML；样式与脚本全部外链（下 5 行），主题引导脚本仍内联（防闪烁） |
+| `static/tokens.css` | 设计令牌唯一事实源：色板/灰阶/语义令牌（`--sig-*`/`--baseline-*`/`--toast-*`/`--scrim`/`--on-primary`）/圆角/动效曲线/时长阶梯/字号阶/间距九档/tnum/阴影/焦点环，亮暗两表逐键对仗 | 150 行；改主题先改这里 |
+| `static/app.css` | 组件样式：工作台/弹层/动效/响应式/容器查询降级（去装饰扁平基线：无毛玻璃/极光背景/彩色光环/悬停抬升） | 1213 行；依赖 tokens.css，必须后于令牌表加载 |
+| `static/app-core.js` | 基础设施层：图标库/工具（api/toast 可撤销队列与遮挡救援/confirm/动效助手）/主题/视图分流与登录/健康检查/命令面板/点击轨道环/导航/面板拖拽/PWA 注册 | 795 行；三个脚本按 core → board → manage 顺序加载 |
+| `static/app-board.js` | 评测主线渲染：评测看板（结论条/四站闭环单灯四态 `loopStationsModel`）/版本对比/分析提交/进化回放/报告详情与快捷对比/全局快捷键 | 1177 行 |
+| `static/app-manage.js` | 资产与辅助渲染：Case 管理/设置/AI 助手右栏 + 页签接线（`TASK_RENDERERS`/`renderers`）与 `boot()` 启动 | 873 行；接线表依赖前两个文件的渲染函数，**必须最后加载** |
 | `static/help.html` | 文档中心（`/help`，免登录）：核心概念、工作流、接口参考、错误码 | 内容与 `docs/API.md` 同构，改一份必须改另一份 |
-| `static/sw.js` | Service Worker：页面壳预缓存、`/static/*` stale-while-revalidate、`/api/*` network-first 回退缓存、非 GET 与 `/api/auth/*` 直连 | 必须从根路径提供（`GET /sw.js`），SW 作用域 = 脚本所在目录；缓存名带版本（当前 `harness-shell-v21` / `harness-api-v1`，壳内容变更须递增触发预缓存重建） |
+| `static/sw.js` | Service Worker：页面壳预缓存、`/static/*` stale-while-revalidate、`/api/*` network-first 回退缓存、非 GET 与 `/api/auth/*` 直连 | 必须从根路径提供（`GET /sw.js`），SW 作用域 = 脚本所在目录；缓存名带版本（当前 `harness-shell-v22` / `harness-api-v1`，壳内容变更须递增触发预缓存重建） |
 | `static/manifest.webmanifest` | PWA 清单：`start_url`/`scope` 为 `/`、`display: standalone`、4 个图标、2 个快捷方式（`/` 与 `/help`） | 可安装性字段由 `tests/test_pwa.py` 断言 |
 | `static/assets/` | 图标四件套（`icon.svg` 母版 + `icon-192/512.png` + `icon-maskable-512.png` + `apple-touch-icon-180.png`）、`logo-lockup.svg`、`banner.svg`、深浅纹理与背景 SVG | PNG 全套与两个 lockup/banner 由 `python scripts/generate_pwa_icons.py` 生成，不要手改 |
 
@@ -32,19 +32,19 @@
 
 | 子目录 | 负责 |
 | --- | --- |
-| `static/` | 零构建前端的根：9 个入口文件（`index.html` 271 行壳 + `tokens.css` 123 + `app.css` 1508 + `app-core/board/manage.js` 828/811/714 + `help.html` 1054 + `sw.js` 118 + `manifest.webmanifest` 35）加 `assets/` 的 11 个图标与背景（4 PNG + 7 SVG），共 20 个文件 |
+| `static/` | 零构建前端的根：9 个入口文件（`index.html` 272 行壳 + `tokens.css` 150 + `app.css` 1213 + `app-core/board/manage.js` 795/1177/873 + `help.html` 998 + `sw.js` 116 + `manifest.webmanifest` 35）加 `assets/` 的 11 个图标与背景（4 PNG + 7 SVG），共 20 个文件 |
 
 本目录唯一的二级目录（`__pycache__/` 已 gitignore）。规模核对（在仓库根执行：
 `python -X utf8 -c "import glob;print(len(glob.glob('webapp/static/*')),len(glob.glob('webapp/static/assets/*')))"` → `10 11`）。
-它由 `app.py:172` 挂到 `/static`，另外三个路径**不按这个前缀**提供：`GET /` → `index.html`、
+它由 `app.py:174` 挂到 `/static`，另外三个路径**不按这个前缀**提供：`GET /` → `index.html`、
 `GET /help` → `help.html`、`GET /sw.js` → `sw.js`（后一条是刻意的，见「别动」第 1 条）。
 逐文件职责见上面的文件清单，页签与端点的对应关系见「前端 ↔ 后端对应」。
 
-`assets/` 里 11 个文件中 10 个被页面或清单引用;`logo-lockup.svg` 不被看板页面引用,
-但自 1.6.0 起作为 README 顶部的项目标识使用(核对,在仓库根执行:
-`grep -roh "/static/assets/[a-zA-Z0-9._-]*" webapp/static/*.html webapp/static/*.css webapp/static/*.js webapp/static/manifest.webmanifest | sort -u`
-只覆盖看板侧;README 侧用相对路径引用)——
-它是 `generate_pwa_icons.py` 每次都会重写的入库产物,手删只会在下次运行时冒回来。
+`assets/` 里 11 个文件中 8 个被页面或清单引用;`logo-lockup.svg` 不被看板页面引用,
+但自 1.6.0 起作为 README 顶部的项目标识使用;`hero-bg.svg` 与 `hero-bg-light.svg` 去装饰后已无 CSS 引用,
+文件保留但已移出 SW 预缓存(靠 `harness-shell-v22` 让旧壳失效)。引用核对(在仓库根执行,看板侧不含 README 相对引用):
+`python -X utf8 -c "import pathlib,re;s=pathlib.Path('webapp/static');files=[*s.glob('*.html'),*s.glob('*.css'),*s.glob('*.js'),s/'manifest.webmanifest'];print(len(set(re.findall(r'/static/assets/[a-zA-Z0-9._-]+',''.join(p.read_text(encoding='utf-8') for p in files)))))"` → `8`。
+PNG 与 `logo-lockup.svg`/`banner.svg` 是 `generate_pwa_icons.py` 每次都会重写的入库产物,手删只会在下次运行时冒回来。
 
 ## 后端：路由分组
 
@@ -99,8 +99,9 @@
 - **上游**：`harness/`（评测与自进化）、`llm/`（智能层）、`pipeline/versions.py`（版本登记）。
 - **下游**：浏览器看板、微信小程序、`sdk/harness_client`、`scripts/*.py`；
   `docs/openapi.json` 由 `app.py` 的 FastAPI 应用导出。
-- **改完要跑**：`python -m pytest tests/test_webapp.py tests/test_auth.py tests/test_settings_api.py tests/test_pwa.py -q`
+- **改完要跑**：`python -m pytest tests/test_webapp.py tests/test_auth.py tests/test_settings_api.py tests/test_pwa.py tests/test_tokens.py tests/test_layout_css.py tests/test_release_frontend.py tests/test_board_frontend.py -q`
   → 再 `python scripts/export_openapi.py` 重导规范并同步 `docs/API.md`、`static/help.html`（改了端点时）。
+  前端改动另跑 `node scripts/browser_smoke.mjs --out <目录>`（真实浏览器冒烟，覆盖登录六张截图/结论条与唯一主操作/四站闭环单灯四态/三条撤销链路/视觉动效/键盘/390 触控与 1024 任务区/Settings 侧桩与真实 403/reduced-motion）。
 
 ## 别动
 

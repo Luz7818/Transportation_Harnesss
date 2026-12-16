@@ -99,21 +99,111 @@ async function api(url, body, method, quiet) {
   }
   return res.json();
 }
-function toast(msg, isErr = false, opts = {}) {
+/* ---- toast:底部居中安全位;撤销类走 FIFO 队列,错误提示立即抢占,普通提示不被队列饿死 ---- */
+let _toastCur = null, _toastQueue = [], _toastTimer = null, _toastRescueRaf = 0;
+function _toastItem(msg, isErr, opts) {
+  const o = opts || {};
+  return { msg: String(msg ?? ""), isErr: !!isErr, opts: o,
+           key: o.key != null ? String(o.key) : null,
+           duration: o.duration || (o.actionLabel ? 8000 : 3400) };
+}
+/* 清空当前 toast(摘 .show、清 action/innerHTML、置 inert/hidden);隐藏后 .toast-act 不可 Tab 聚焦 */
+function hideToast() {
   const el = $("#toast");
-  const action = opts.actionLabel
-    ? `<button type="button" class="toast-act">${esc(opts.actionLabel)}</button>` : "";
-  el.innerHTML = `${icon(isErr ? "alert" : "check", 16)}<span>${esc(msg)}</span>${action}`;
-  el.classList.toggle("err", isErr); el.classList.add("show");
+  clearTimeout(_toastTimer); _toastTimer = null;
+  _toastCur = null;
+  _toastQueue = [];
+  if (_toastRescueRaf) { cancelAnimationFrame(_toastRescueRaf); _toastRescueRaf = 0; }
+  if (!el) return;
+  el.classList.remove("show", "err");
+  el.innerHTML = "";
+  el.inert = true;
+  el.hidden = true;
+}
+/* 使指定 key 的 toast 失效(如草稿确认后,该草稿旧的生成 toast 不再可撤销) */
+function invalidateToast(key) {
+  if (key == null) return;
+  const k = String(key);
+  _toastQueue = _toastQueue.filter(it => it.key !== k);
+  if (_toastCur && _toastCur.key === k) _toastAdvance();
+}
+function _toastAdvance() {
+  if (!_toastCur) return;
+  _toastCur = null;
+  if (_toastQueue.length) _toastRender(_toastQueue.shift());
+  else hideToast();
+}
+function _toastRender(item) {
+  const el = $("#toast");
+  if (!el) return;
+  clearTimeout(_toastTimer); _toastTimer = null;
+  _toastCur = item;
+  const action = item.opts.actionLabel
+    ? `<button type="button" class="toast-act">${esc(item.opts.actionLabel)}</button>` : "";
+  el.innerHTML = `${icon(item.isErr ? "alert" : "check", 16)}<span>${esc(item.msg)}</span>${action}`;
+  el.classList.toggle("err", item.isErr);
+  el.classList.remove("show");
+  el.hidden = false;
+  el.inert = false;
   const actBtn = el.querySelector(".toast-act");
   if (actBtn) actBtn.addEventListener("click", async () => {
-    clearTimeout(el._t); el.classList.remove("show");
-    if (typeof opts.onAction === "function") await opts.onAction();
+    if (_toastCur !== item) return;
+    _toastAdvance();
+    if (typeof item.opts.onAction === "function") {
+      try { await item.opts.onAction(); }
+      catch (e) { toast(e && e.message ? e.message : String(e), true); }
+    }
   });
-  clearTimeout(el._t);
-  const duration = opts.duration || (opts.actionLabel ? 8000 : 3400);
-  el._t = setTimeout(() => el.classList.remove("show"), duration);
+  // 布局写完再挂 .show(过渡从终态开始),随后做遮挡救援
+  requestAnimationFrame(() => {
+    if (_toastCur !== item || !el) return;
+    el.classList.add("show");
+    rescueToastOverlap();
+  });
+  _toastTimer = setTimeout(() => {
+    if (_toastCur === item) _toastAdvance();
+  }, item.duration);
 }
+/* 显示提示:toast(msg, isErr, opts);无 action 默认 3400ms;actionLabel 即使无 onAction 也渲染 .toast-act */
+function toast(msg, isErr = false, opts = {}) {
+  const item = _toastItem(msg, isErr, opts);
+  if (item.isErr) {   // 错误提示立即抢占不排队;正在展示的撤销 toast 放回队首保留可撤销
+    if (_toastCur && _toastCur.opts && _toastCur.opts.actionLabel) _toastQueue.unshift(_toastCur);
+    _toastCur = null;
+    _toastRender(item);
+    return;
+  }
+  if (item.opts.actionLabel) {
+    if (_toastCur) { _toastQueue.push(item); return; }
+    _toastRender(item);
+    return;
+  }
+  // 普通提示立即显示,不被撤销队列饿死;当前撤销 toast 放回队首,随后自动补位
+  if (_toastCur && _toastCur.opts && _toastCur.opts.actionLabel) _toastQueue.unshift(_toastCur);
+  _toastCur = null;
+  _toastRender(item);
+}
+/* toast 与聚焦控件相交时把控件滚到视口中部(不抢焦点);focusin 委托 + rAF 后量 toast 与 activeElement/#baseline-pick 的矩形 */
+function rescueToastOverlap() {
+  const el = $("#toast");
+  if (!el || el.hidden || !el.classList.contains("show")) return;
+  const active = document.activeElement;
+  const isEl = active && active !== document.body && active !== document.documentElement
+    && typeof active.getBoundingClientRect === "function";
+  const contains = node => typeof el.contains === "function" && el.contains(node);
+  const probe = isEl && !contains(active) ? active : $("#baseline-pick");
+  if (!probe || contains(probe) || typeof probe.getBoundingClientRect !== "function") return;
+  const r = el.getBoundingClientRect(), p = probe.getBoundingClientRect();
+  if (!(r.width > 0 && r.height > 0 && p.width > 0 && p.height > 0)) return;
+  const ix = Math.max(0, Math.min(r.right, p.right) - Math.max(r.left, p.left));
+  const iy = Math.max(0, Math.min(r.bottom, p.bottom) - Math.max(r.top, p.top));
+  if (ix * iy <= 0) return;
+  try { probe.scrollIntoView({ block: "center" }); } catch {}
+}
+document.addEventListener("focusin", () => {
+  if (_toastRescueRaf) cancelAnimationFrame(_toastRescueRaf);
+  _toastRescueRaf = requestAnimationFrame(() => { _toastRescueRaf = 0; rescueToastOverlap(); });
+});
 /* 结论先行条:全站顶部的数据结论 + 唯一主操作 */
 function setConclusion(html, actionLabel, actionFn, subHtml = "") {
   const box = $("#page-conclusion");
@@ -164,7 +254,7 @@ async function withBusy(btn, fn) {
   if (!btn) return fn();
   const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = `${icon("cycle", 15)} 运行中…`;
   try { return await fn(); }
-  catch (e) { toast(e.message, true); }
+  catch (e) { toast(e && e.message ? e.message : String(e), true); }
   finally { btn.disabled = false; btn.innerHTML = old; }
 }
 /* 样式化确认弹窗(替代原生 confirm):返回 Promise,await 后拿布尔 */
@@ -197,51 +287,51 @@ function whenReady(get, cb, timeout = 6000) {
     setTimeout(tick, 70);
   })();
 }
-/* 进度条从 0 滑向目标值:保留简短宽度反馈,不改变布局语义 */
-function animateBars(scope = document) {
-  const apply = () => scope.querySelectorAll("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
-  if (document.hidden) { apply(); return; }
-  requestAnimationFrame(() => requestAnimationFrame(apply));
-  setTimeout(apply, 450);
+/* 进度条无需动画:各渲染器直接把终态 width 写进内联 style */
+
+/* 即时回顶:桌面滚 #scroll-area(内部滚动容器),≤960px 外壳纵向堆叠后滚 window(即时,不引入 smooth) */
+function scrollToTop() {
+  const scroller = $("#scroll-area");
+  if (scroller) {
+    if (typeof scroller.scrollTo === "function") scroller.scrollTo({ top: 0 });
+    if (typeof scroller.scrollTop === "number") scroller.scrollTop = 0;
+  }
+  if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
 }
 
 function switchTab(tab) {
   try { sessionStorage.setItem("harness_tab", tab); } catch {}  // 刷新工作台后恢复所在页签
   $$(".nav-item[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
-  const [t, sub] = TITLES[tab];
-  $("#page-title").textContent = t; $("#page-sub").textContent = sub;
+  const [t, sub] = TITLES[tab] || TITLES.dashboard;
+  const titleEl = $("#page-title"), subEl = $("#page-sub");
+  if (titleEl) titleEl.textContent = t;
+  if (subEl) subEl.textContent = sub;
   setConclusion("正在汇总当前评测状态…", null);   // 各渲染器完成取数后写入带基线的结论句
   $$("main section").forEach(s => s.classList.toggle("active", s.id === "tab-" + tab));
-  $("#scroll-area").scrollTo({ top: 0 });
-  const hasTask = !!TASK_RENDERERS[tab];
-  $("#app").classList.toggle("has-task", hasTask);
-  if (hasTask) TASK_RENDERERS[tab]();   // 任务页:同时渲染左栏列表与中栏工作区
-  else renderers[tab]();
+  scrollToTop();
+  const taskFn = typeof TASK_RENDERERS !== "undefined" && TASK_RENDERERS[tab];
+  const pageFn = typeof renderers !== "undefined" && renderers[tab];
+  const hasTask = !!taskFn;
+  const appEl = $("#app");
+  if (appEl) appEl.classList.toggle("has-task", hasTask);
+  if (taskFn) taskFn();   // 任务页:同时渲染左栏列表与中栏工作区
+  else if (pageFn) pageFn();
 }
 
-/* 减弱动态开关:动效注入/回放直出/轨道环共用(原在进化回放分节,拆分时上移至基础层) */
+/* 减弱动态开关:回放直出/轨道环共用 */
 const REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 /* ============ 主题(明/暗) ============ */
-/* opts.instant:VT 圆形揭示路径跳过 340ms 颜色过渡 —— 快照会定格中间色,揭示完成后二次微变;
-   回退路径(命令面板/键盘/reduced-motion/无 VT)不传 instant,保留 theme-anim */
-function applyTheme(theme, opts = {}) {
+/* 即时落主题(不做颜色补间/圆形揭示) */
+function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  if (opts.instant) {
-    clearTimeout(applyTheme._t);
-    document.documentElement.classList.remove("theme-anim");
-  } else {
-    document.documentElement.classList.add("theme-anim");   // 切换瞬间全要素颜色过渡
-    clearTimeout(applyTheme._t);
-    applyTheme._t = setTimeout(() => document.documentElement.classList.remove("theme-anim"), 340);
-  }
   try { localStorage.setItem("harness_theme", theme); } catch {}
   $$("[data-theme-toggle]").forEach(btn => { btn.innerHTML = icon(theme === "dark" ? "sun" : "moon", 14); });
   document.querySelector('meta[name="theme-color"]')   // 移动端状态栏/标题栏随主题联动
-    ?.setAttribute("content", theme === "dark" ? "#0e111c" : "#f4f5f8");
+    ?.setAttribute("content", theme === "dark" ? "#101012" : "#f4f4f5");
   applyHeroTheme();   // 欢迎页/登录页与工作台共用同一主题,不再各存一份
 }
 $$("[data-theme-toggle]").forEach(btn =>
-  btn.addEventListener("click", e => toggleTheme(e.clientX, e.clientY)));
+  btn.addEventListener("click", () => toggleTheme()));
 applyTheme(document.documentElement.dataset.theme || "light");
 
 /* 欢迎页/登录页主题:与工作台同步(同一 data-theme,两处按钮等效) */
@@ -252,58 +342,15 @@ function applyHeroTheme() {
   $$("[data-hero-toggle]").forEach(btn => { btn.innerHTML = icon(light ? "moon" : "sun", 14); });
 }
 $$("[data-hero-toggle]").forEach(btn =>
-  btn.addEventListener("click", e => toggleTheme(e.clientX, e.clientY)));
+  btn.addEventListener("click", () => toggleTheme()));
 /* ============ 视图分流与登录 ============ */
 const views = { welcome: $("#view-welcome"), login: $("#view-login"), app: $("#app") };
-/* 支持 View Transitions 的浏览器:视图/页签切换走快照形变,并抑制 .hidden 摘除自带的入场动画。
-   文档不可见(遮挡/后台)时跳过过渡 —— 快照形变依赖渲染帧,不可见时回调会被无限推迟 */
-const canViewTransition = () =>
-  typeof document.startViewTransition === "function"
-  && !document.hidden
-  && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-if (typeof document.startViewTransition === "function") document.documentElement.classList.add("vt-run");
-
-/* 快照形变封装:DOM 更新放进 VT 回调;回调若因渲染暂停被无限推迟(遮挡/后台),
-   350ms 兜底直接落地,视图交换绝不挂起 —— 之后渲染恢复时形变仍会补播 */
-function withViewTransition(applySwap) {
-  if (!canViewTransition()) { applySwap(); return undefined; }
-  let ran = false;
-  const once = () => { if (ran) return; ran = true; applySwap(); };
-  const bail = setTimeout(once, 350);
-  const vt = document.startViewTransition(() => { clearTimeout(bail); once(); });
-  vt.ready.catch(() => {});      // 被新 VT 抢先跳过时,丢弃返回值的调用点(switchTab/setFilter)也不漏拒绝
-  vt.finished.catch(() => {});
-  return vt;
+/* 主题切换统一入口(无参兼容命令面板/键盘):即时切换明暗 */
+function toggleTheme() {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 }
 
-/* 主题切换统一入口:点击链带坐标走 VT 圆形揭示(圆心=点击点,--r=Math.hypot 到最远角),
-   揭示期间 data-vt="theme" 兼任颜色过渡压制(快照须直落终色,见 app.css 揭示块注释);
-   命令面板/键盘触发无坐标、reduced-motion、无 VT —— 自然回落 applyTheme 的 340ms 颜色过渡。
-   data-vt 的设置与摘除复用 showView 的 dataset.vt + vt.finished.finally 守卫清理模式:
-   同一属性两种取值(theme/in/out),不引入第二个状态机与第二个摘除定时器 */
-function toggleTheme(clickX, clickY) {
-  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  const root = document.documentElement;
-  const hasPoint = Number.isFinite(clickX) && Number.isFinite(clickY) && (clickX || clickY);
-  if (!hasPoint || !canViewTransition()) { applyTheme(next); return; }
-  root.style.setProperty("--tx", `${clickX}px`);
-  root.style.setProperty("--ty", `${clickY}px`);
-  root.style.setProperty("--r",
-    `${Math.hypot(Math.max(clickX, innerWidth - clickX), Math.max(clickY, innerHeight - clickY))}px`);
-  root.dataset.vt = "theme";
-  const vt = withViewTransition(() => applyTheme(next, { instant: true }));
-  if (vt) {
-    toggleTheme._vt = vt;
-    vt.finished.finally(() => {   // 只清理自己那次的标记;属性可能已被视图切换改写成 in/out
-      if (toggleTheme._vt === vt) {
-        if (root.dataset.vt === "theme") delete root.dataset.vt;
-        toggleTheme._vt = null;
-      }
-    }).catch(() => {});
-  } else toggleTheme._vt = null;
-}
-
-/* 视图切换(开始页 ↔ 登录 ↔ 工作台):即时显隐,不做纵深推拉 */
+/* 视图切换(开始页 ↔ 登录 ↔ 工作台):即时显隐,不做纵深推拉/快照形变 */
 function showView(name) {
   for (const [k, el] of Object.entries(views)) {
     if (k === name) {
@@ -316,37 +363,27 @@ function showView(name) {
     }
   }
   try { sessionStorage.setItem("harness_view", name); } catch {}  // 供刷新后就地恢复
-  showView._vt = null;
 }
 function showWelcome() { showView("welcome"); }
 function showLogin() {
-  $("#login-err").innerHTML = "";
+  const err = $("#login-err"); if (err) err.innerHTML = "";
   showView("login");
-  const focusUser = () => $("#login-user").focus();
-  // 有过渡:等视图过渡收场再聚焦(不抄 showApp 的 900ms 兜底,免得把已点密码框的用户拽回用户名框)
-  if (showView._vt) showView._vt.finished.finally(focusUser).catch(() => {});
-  else focusUser();
+  const user = $("#login-user");
+  if (user && typeof user.focus === "function") user.focus();
 }
 function showApp(username) {
-  $("#user-name").textContent = username;
-  $("#user-avatar").textContent = (username[0] || "A").toUpperCase();
-  $("#user-row").style.display = "";
+  const name = username || "A";
+  const un = $("#user-name"); if (un) un.textContent = name;
+  const ua = $("#user-avatar"); if (ua) ua.textContent = (name[0] || "A").toUpperCase();
+  const ur = $("#user-row"); if (ur && ur.style) ur.style.display = "";
   showView("app");
   let tab = null;
   try { tab = sessionStorage.getItem("harness_tab"); } catch {}
-  let went = false, fallback = null;
-  const go = () => {
-    clearTimeout(fallback);
-    if (went) return;
-    went = true;
-    switchTab(TASK_RENDERERS[tab] || renderers[tab] ? tab : "dashboard");
-  };
-  if (showView._vt) {
-    // 两拍衔接:过渡正常收场才恢复页签;被新过渡抢先跳过(用户已点别的页签)时不抢切,交给新过渡
-    showView._vt.finished.then(go, () => clearTimeout(fallback));
-    fallback = setTimeout(go, 900);                      // 渲染暂停时兜底触发
-  } else go();
-  loadHealth(); initAiPanel();
+  const taskOk = typeof TASK_RENDERERS !== "undefined" && TASK_RENDERERS[tab];
+  const pageOk = typeof renderers !== "undefined" && renderers[tab];
+  switchTab(taskOk || pageOk ? tab : "dashboard");
+  if (typeof loadHealth === "function") loadHealth();
+  if (typeof initAiPanel === "function") initAiPanel();
 }
 async function enterApp() {
   try { showApp((await api("/api/auth/me")).username); }
@@ -495,7 +532,7 @@ async function cmdkActions() {
     { ico: "panelLeft", label: "展开 / 收起任务区", cat: "命令", run: () => setTaskCollapsed() },
     { ico: "chevR", label: "展开 / 收起侧栏", cat: "命令", run: () => setSideCollapsed() },
     { ico: "sun", label: "切换明暗主题", cat: "命令",
-      run: () => toggleTheme() },   // 无坐标:自然回退 340ms 颜色过渡,不走揭示
+      run: () => toggleTheme() },   // 无坐标/无参:即时切换明暗
     { ico: "book", label: "打开文档中心", cat: "命令", run: () => window.open("/help", "_blank") },
     { ico: "logout", label: "退出登录", cat: "命令", run: () => doLogout() },
   ];
@@ -516,10 +553,20 @@ function renderCmdk(q = "") {
   cmdkItems = cmdkAll.filter(it => !kw
     || it.label.toLowerCase().includes(kw) || it.cat.toLowerCase().includes(kw));
   cmdkSel = 0;
-  $("#cmdk-list").innerHTML = cmdkItems.length ? cmdkItems.map((it, i) => `
-    <div class="cmdk-item ${i === cmdkSel ? "sel" : ""}" data-i="${i}" onclick="runCmdkItem(${i})">
+  const list = $("#cmdk-list");
+  if (list) {
+    list.setAttribute("role", "listbox");
+    list.innerHTML = cmdkItems.length ? cmdkItems.map((it, i) => `
+    <div class="cmdk-item ${i === cmdkSel ? "sel" : ""}" id="cmdk-opt-${i}" role="option" aria-selected="${i === cmdkSel}" data-i="${i}" onclick="runCmdkItem(${i})">
       <span class="ck-ico">${icon(it.ico, 14)}</span>${esc(it.label)}<small>${esc(it.cat)}</small>
     </div>`).join("") : `<div class="cmdk-empty">没有匹配项</div>`;
+  }
+  const input = $("#cmdk-input");
+  if (input) {
+    input.setAttribute("aria-expanded", "true");
+    if (cmdkItems.length) input.setAttribute("aria-activedescendant", `cmdk-opt-${cmdkSel}`);
+    else input.removeAttribute("aria-activedescendant");
+  }
 }
 function runCmdkItem(i) {
   const it = cmdkItems[i];
@@ -534,9 +581,17 @@ async function openCmdk() {
   $("#cmdk-mask").classList.remove("hidden");
   const input = $("#cmdk-input");
   input.value = ""; renderCmdk();
+  input.setAttribute("aria-expanded", "true");
   setTimeout(() => input.focus(), 30);
 }
-function closeCmdk() { animateHide($("#cmdk-mask")); }
+function closeCmdk() {
+  const input = $("#cmdk-input");
+  if (input) {
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+  animateHide($("#cmdk-mask"));
+}
 $("#cmdk-mask").addEventListener("click", e => { if (e.target === $("#cmdk-mask")) closeCmdk(); });
 $("#cmdk-input").addEventListener("input", e => renderCmdk(e.target.value));
 $("#cmdk-input").addEventListener("keydown", e => {
@@ -549,34 +604,15 @@ $("#cmdk-input").addEventListener("keydown", e => {
     return;
   }
   else return;
-  $$("#cmdk-list .cmdk-item").forEach((el, i) => el.classList.toggle("sel", i === cmdkSel));
-  $$("#cmdk-list .cmdk-item")[cmdkSel]?.scrollIntoView({ block: "nearest" });
-});
-/* ============ 点击空白:轨道环节点 ============ */
-/* 空白处点击点亮一颗「路网节点」:中心弹现 + 双椭圆轨道环错峰扩散。
-   排除边界/同屏上限/三重生命周期保障与涟漪版一致,仅换皮 */
-document.addEventListener("pointerdown", e => {
-  if (REDUCED || e.button !== 0) return;
-  if (document.querySelectorAll(".click-node").length >= 6) return;
-  const t = e.target;
-  if (!(t instanceof Element)) return;
-  if (t.closest("button, a, input, select, textarea, label, summary, [onclick], [role='button'],"
-    + ".nav-item, .tp-item, .entry-card, .chip2, .step, .cmdk-item, .row-sel, .diff-toggle,"
-    + "table, tr, .chart-wrap, .toast, .modal, .drawer, .sheet, .cmdk")) return;
-  // 兜底清扫:后台页签定时器被节流时,animationend/超时都可能迟到 —— 新点击时按时间戳清扫残影
-  document.querySelectorAll(".click-node").forEach(el => {
-    if (performance.now() - (el._t0 || 0) > 780) el.remove();
+  const items = $$("#cmdk-list .cmdk-item");
+  items.forEach((el, i) => {
+    el.classList.toggle("sel", i === cmdkSel);
+    el.setAttribute("aria-selected", String(i === cmdkSel));
   });
-  const r = document.createElement("span");
-  r.className = "click-node";
-  r._t0 = performance.now();
-  r.style.left = e.clientX + "px";
-  r.style.top = e.clientY + "px";
-  r.innerHTML = '<span class="cn-dot"></span><span class="cn-ring"></span><span class="cn-ring r2"></span>';
-  document.body.appendChild(r);
-  r.addEventListener("animationend", () => r.remove(), { once: true });
-  setTimeout(() => r.remove(), 820);   // 兜底:动画被全局规则停用等极端情况下也不残留
-}, { passive: true });
+  items[cmdkSel]?.scrollIntoView({ block: "nearest" });
+  const input = $("#cmdk-input");
+  if (input && items.length) input.setAttribute("aria-activedescendant", `cmdk-opt-${cmdkSel}`);
+});
 /* ============ 导航 ============ */
 /* 手机菜单:状态/主题/账号收进顶栏菜单按钮(≤640px) */
 function toggleMobileMenu(force) {
@@ -586,9 +622,9 @@ function toggleMobileMenu(force) {
   if (btn) btn.setAttribute("aria-expanded", String(next));
 }
 const TITLES = {
-  dashboard: ["评测看板", "评测驱动迭代:基线 → 最多 2 轮 → 验证无回归 → 归档报告"],
-  cases: ["Case 管理", "闭环第 1-2 步:把线上反馈沉淀为可重放的评测用例"],
-  compare: ["版本对比", "闭环第 6 步:守护每一次迭代不引入回归"],
+  dashboard: ["评测看板", "四站闭环:badcase → 评测集 → 验证 → 归档"],
+  cases: ["Case 管理", "badcase 反馈站:把线上反馈沉淀为可重放的评测用例"],
+  compare: ["版本对比", "验证与归档站:逐 case 差分守护每一次迭代不引入回归"],
   analyze: ["分析提交", "用任意版本的管线分析任意数据集"],
   settings: ["设置", "运行时配置托管:看板直接读写服务器 .env,热生效项免重启"],
 };
@@ -683,12 +719,25 @@ $("#view-login").addEventListener("keydown", e => {
   }
 });
 // 长页面回到顶部;顶栏离开顶部后落影,增强滚动层次
+// 桌面由 #scroll-area 内部滚动驱动;≤960px 时 .main 转 overflow:visible,实际滚动在 window
 const scrollArea = $("#scroll-area");
-$("#back-top").addEventListener("click", () => scrollArea.scrollTo({ top: 0, behavior: "smooth" }));
-scrollArea.addEventListener("scroll", () => {
-  $("#back-top").classList.toggle("show", scrollArea.scrollTop > 420);
-  $(".topbar").classList.toggle("scrolled", scrollArea.scrollTop > 8);
-}, { passive: true });
+function scrollYNow() {
+  return Math.max(
+    (scrollArea && scrollArea.scrollTop) || 0,
+    (typeof window.scrollY === "number" ? window.scrollY : 0)
+      || (document.documentElement && document.documentElement.scrollTop) || 0
+      || (document.body && document.body.scrollTop) || 0,
+  );
+}
+function syncScrollChrome() {
+  const y = scrollYNow();
+  const backTop = $("#back-top"), topbar = $(".topbar");
+  if (backTop) backTop.classList.toggle("show", y > 420);
+  if (topbar) topbar.classList.toggle("scrolled", y > 8);
+}
+$("#back-top").addEventListener("click", () => { scrollToTop(); syncScrollChrome(); });
+if (scrollArea) scrollArea.addEventListener("scroll", syncScrollChrome, { passive: true });
+window.addEventListener("scroll", syncScrollChrome, { passive: true });
 /* 控制台小彩蛋:给看控制台的工程师一句话 */
 try { console.log(
   "%c Transportation Harness %c 评测驱动 / 回归守护 / 持续进化 ",

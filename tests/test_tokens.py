@@ -11,6 +11,7 @@ F8 缘起:体检口径称对比度已闭环,仓库实态却是亮 --t4 对白卡
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -135,6 +136,20 @@ MATRIX = [
     ("--on-bad", "--bad", TEXT),  # 危险实色上的文字 × 常态底
     ("--on-bad", "--bad-h", TEXT),  # …… × 悬停底
     ("--on-primary", "--primary", TEXT),  # 主色实心按钮上的文字
+    ("--on-primary", "--primary-h", TEXT),  # …… × 悬停底
+    # 四站信号灯 × chip 底(非文字信号 3:1)
+    *[(f"--sig-{kind}", "--chip-bg", UI) for kind in ("g", "a", "r", "off")],
+    # 基线标牌文字 × 软底
+    ("--baseline-fg", "--baseline-soft", TEXT),
+    # toast 组件令牌(亮暗两套主题各自成立;图标非文字 3:1)
+    ("--toast-fg", "--toast-bg", TEXT),
+    ("--toast-err-fg", "--toast-err-bg", TEXT),
+    ("--toast-ico", "--toast-bg", UI),
+    ("--toast-ico-err", "--toast-err-bg", UI),
+    ("--toast-action", "--toast-bg", TEXT),
+    ("--toast-action-hover", "--toast-bg", TEXT),
+    ("--focus-side", "--toast-bg", UI),
+    ("--focus-side", "--toast-err-bg", UI),
     # 非文字 3:1 —— 焦点环 × 页面底 / 卡片底;侧栏内的焦点环与图标 × 侧栏底
     ("--focus", "--surface", UI),
     ("--focus", "--bg", UI),
@@ -310,6 +325,25 @@ class TestFocusAndStateWiring:
         filtered = [sel for sel, body in self.CSS if ".lv-" in sel and re.search(r"\bfilter\s*:", body)]
         assert not filtered, f"状态胶囊规则不应再用 filter 提亮:{filtered}"
 
+    def test_primary_surfaces_use_on_primary_not_literal_white(self):
+        """实色 --primary/--primary-h 底上不得写死白字:暗色 --primary=#818cf8 时 #fff 仅 2.98:1,悬停 1.99:1。"""
+        literal_white = {"#fff", "#ffffff", "white"}
+        bad = []
+        for sel, body in self.CSS:
+            decls = _declarations(body)
+            bg = f"{decls.get('background', '')} {decls.get('background-color', '')}"
+            if not re.search(r"var\(--primary(?:-h)?\)", bg):
+                continue
+            if decls.get("color", "").strip().lower() in literal_white:
+                bad.append(f"{sel}: color:{decls['color']}")
+        assert not bad, f"实色主色底上写死白字(暗色主题对比度 <3:1):{bad}"
+        for sel in ("#app.has-task.task-collapsed .topbar-panetoggle",
+                    "#app.has-task.task-collapsed .topbar-panetoggle:hover"):
+            bodies = self._bodies(sel)
+            assert bodies, f"app.css 缺少 {sel} 规则"
+            assert all(_declarations(b).get("color") == "var(--on-primary)" for b in bodies), (
+                f"{sel} 必须取 var(--on-primary),不得写死 #fff")
+
     def test_selected_filter_chip_rule_exists(self):
         bodies = self._bodies(".chip2.click:not(.plain)")
         assert bodies, "app.css 缺少 .chip2.click:not(.plain) 选中态规则"
@@ -339,6 +373,143 @@ class TestFocusAndStateWiring:
         assert re.search(r'\btabindex="-1"', attrs), '<main> 缺少 tabindex="-1"'
         assert re.search(r'<meta name="viewport" content="[^"]*interactive-widget=resizes-content', self.HTML), (
             "viewport 应带 interactive-widget=resizes-content")
+
+
+# ───────────────────────── 中性视觉地基与去装饰(F1) ─────────────────────────
+
+
+class TestNeutralFoundation:
+    """F1:石墨中性底、不透明顶栏、中性阴影、新组件令牌亮暗成对、静态文件无旧装饰残留。"""
+
+    APP_TEXT = APP_CSS.read_text(encoding="utf-8")
+    HELP_TEXT = (STATIC / "help.html").read_text(encoding="utf-8")
+    INDEX_TEXT = INDEX_HTML.read_text(encoding="utf-8")
+    CORE_TEXT = (STATIC / "app-core.js").read_text(encoding="utf-8")
+    MANIFEST = json.loads((STATIC / "manifest.webmanifest").read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _strip_comments(text: str) -> str:
+        text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+        return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+
+    @staticmethod
+    def _meta_theme_color(html: str) -> str:
+        hit = re.search(r'<meta\s+name="theme-color"\s+content="([^"]+)"', html)
+        assert hit, '缺少 <meta name="theme-color">'
+        return hit.group(1).lower()
+
+    def test_static_files_have_no_decoration_remnants(self):
+        """app.css / tokens.css / help.html / index.html 原始文本与去注释文本都不得含旧装饰残留。"""
+        for name in ("app.css", "tokens.css", "help.html", "index.html"):
+            raw = (STATIC / name).read_text(encoding="utf-8")
+            stripped = self._strip_comments(raw)
+            for needle in ("backdrop-filter", "hero-bg", "--hv-"):
+                assert needle not in stripped, f"{name} 仍含装饰残留 {needle}"
+                assert needle not in raw, f"{name} 原始文本仍含装饰残留 {needle}"
+
+    def test_topbar_token_is_opaque_surface_and_shadows_neutral(self, themes):
+        for theme in THEMES:
+            t = themes[theme]
+            assert _rgba(t["--topbar-bg"])[3] == 1.0, f"{theme} --topbar-bg 必须不透明"
+            assert t["--topbar-bg"].lower() == t["--surface"].lower(), (
+                f"{theme} --topbar-bg 应与 --surface 同值")
+        assert "色相随品牌" not in TOKENS.read_text(encoding="utf-8"), "tokens.css 阴影注释仍写品牌色相"
+        for theme in THEMES:
+            for name in ("--shadow-xs", "--shadow-sm", "--shadow-md"):
+                raw = themes[theme][name]
+                parts = re.findall(r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,", raw)
+                assert parts, f"{theme} {name} 应使用 rgba 中性阴影:{raw}"
+                for r, g, b in parts:
+                    assert max(int(r), int(g), int(b)) - min(int(r), int(g), int(b)) <= 4, (
+                        f"{theme} {name} 阴影仍带彩色色相:{raw}")
+
+    def test_new_component_tokens_declared_in_both_themes(self, themes):
+        required = [
+            *[f"--sig-{kind}" for kind in ("g", "a", "r", "off")],
+            "--baseline-fg", "--baseline-soft", "--scrim",
+            "--toast-bg", "--toast-fg", "--toast-err-bg", "--toast-err-fg",
+            "--toast-ico", "--toast-ico-err", "--toast-action", "--toast-action-hover",
+            "--toast-hover-bg",
+        ]
+        dark_block = _declared(DARK)
+        for name in required:
+            assert name in themes["light"], f":root 缺少 {name}"
+            assert name in dark_block, f'html[data-theme="dark"] 缺少 {name}'
+            assert _is_color(themes["light"][name]), f"{name} 亮色值不合法:{themes['light'][name]}"
+            assert _is_color(dark_block[name]), f"{name} 暗色值不合法:{dark_block[name]}"
+
+    def test_theme_color_and_manifest_follow_theme_bg(self, themes):
+        light_bg = themes["light"]["--bg"].lower()
+        dark_bg = themes["dark"]["--bg"].lower()
+        assert self._meta_theme_color(self.INDEX_TEXT) == light_bg, "index.html theme-color 应默认亮色 --bg"
+        assert self._meta_theme_color(self.HELP_TEXT) == light_bg, "help.html theme-color 应默认亮色 --bg"
+        help_pairs = [p for p in re.findall(r'dark"\s*\?\s*"([^"]+)"\s*:\s*"([^"]+)"', self.HELP_TEXT)
+                      if p[0].startswith("#") and p[1].startswith("#")]
+        assert len(help_pairs) >= 2 and all(pair == (dark_bg, light_bg) for pair in help_pairs), (
+            f"help.html 动态 theme-color 未同步 {dark_bg}/{light_bg}:{help_pairs}")
+        core_pairs = [p for p in re.findall(r'theme\s*===\s*"dark"\s*\?\s*"([^"]+)"\s*:\s*"([^"]+)"', self.CORE_TEXT)
+                      if p[0].startswith("#") and p[1].startswith("#")]
+        assert (dark_bg, light_bg) in core_pairs, (
+            f"app-core.js theme-color 未同步 {dark_bg}/{light_bg}:{core_pairs}")
+        assert self.MANIFEST["theme_color"].lower() == light_bg, "manifest theme_color 未同步中性 --bg"
+        assert self.MANIFEST["background_color"].lower() == light_bg, "manifest background_color 未同步中性 --bg"
+
+    def test_help_inline_palette_aligned_with_tokens(self, themes):
+        """help.html 自包含内联色板按关键键与 tokens.css 亮暗逐项对齐。"""
+        style = re.search(r"<style>(.*?)</style>", self.HELP_TEXT, flags=re.S)
+        assert style, "help.html 缺少内联 <style>"
+        hblocks = _blocks(style.group(1))
+        hlight: dict[str, str] = {}
+        hdark: dict[str, str] = {}
+        for sel, body in hblocks:
+            if sel == ":root":
+                hlight.update(_decls(body))
+            elif sel == DARK:
+                hdark.update(_decls(body))
+        hdark_eff = {**hlight, **hdark}
+        aligned = (
+            "--bg", "--surface", "--line", "--line-2", "--t1", "--t2", "--t3", "--t4",
+            "--primary", "--primary-h", "--primary-soft", "--on-primary",
+            "--ok", "--ok-soft", "--warn", "--warn-soft", "--bad", "--bad-soft", "--info", "--info-soft",
+            "--shadow-xs", "--shadow-sm", "--topbar-bg", "--thead-bg", "--row-line",
+            "--chip-bg", "--surface-2", "--row-hover",
+        )
+        for key in aligned:
+            assert hlight.get(key, "").lower() == themes["light"][key].lower(), f"help.html 亮色 {key} 未对齐 tokens.css"
+            assert hdark_eff.get(key, "").lower() == themes["dark"][key].lower(), f"help.html 暗色 {key} 未对齐 tokens.css"
+
+    def test_app_css_flat_welcome_login_and_no_hover_lift(self):
+        blocks = _blocks(self.APP_TEXT)
+        welcome = [body for sel, body in blocks if sel == "#view-welcome"]
+        assert welcome and all("url(" not in body for body in welcome), "#view-welcome 不应再有背景图/极光"
+        assert "var(--bg)" in _declarations(welcome[-1]).get("background", ""), "#view-welcome 应为 --bg 实色"
+        login = [body for sel, body in blocks if sel == "#view-login"]
+        assert login and "var(--bg)" in _declarations(login[-1]).get("background", ""), "#view-login 应为 --bg 实色"
+        cmp_card = [body for sel, body in blocks if sel == ".cmp-card"]
+        assert cmp_card, "app.css 缺少 .cmp-card"
+        d = _declarations(cmp_card[-1])
+        assert d.get("background") == "var(--surface)", ".cmp-card 应为实色 --surface"
+        assert d.get("box-shadow") in ("var(--shadow-sm)", "var(--shadow-xs)"), ".cmp-card 应使用中性阴影"
+        for selector in (".dot", ".dot.off", "input.invalid, select.invalid, textarea.invalid"):
+            for body in (b for sel, b in blocks if sel == selector):
+                assert "box-shadow" not in _declarations(body), f"{selector} 仍带彩色光环"
+        assert not re.search(r"translateY\(-[12]px\)", self._strip_comments(self.APP_TEXT)), "app.css 仍有悬停抬升位移"
+        assert not any("--hv-" in body for _, body in blocks), "app.css 仍引用旧 --hv- 令牌"
+
+    def test_help_top_buttons_no_glow_or_lift_and_on_primary(self):
+        style = re.search(r"<style>(.*?)</style>", self.HELP_TEXT, flags=re.S).group(1)
+        hblocks = _blocks(style)
+        btn_blocks = [(sel, body) for sel, body in hblocks if ".btn-top" in sel]
+        assert btn_blocks, "help.html 缺少 .btn-top 规则"
+        for sel, body in btn_blocks:
+            d = _declarations(body)
+            assert "box-shadow" not in d, f"{sel} 仍带内高光/紫色辉光"
+            assert "translate" not in d.get("transform", ""), f"{sel} 仍有悬停/按压位移"
+        for sel in (".btn-top.primary", 'html[data-theme="dark"] .btn-top.primary'):
+            bodies = [body for s, body in hblocks if s == sel]
+            assert bodies, f"help.html 缺少 {sel} 规则"
+            assert all(_declarations(body).get("color") == "var(--on-primary)" for body in bodies), (
+                f"{sel} 应使用 var(--on-primary),不得写死 #fff")
 
 
 # ───────────────────────── 缓存穿透 ─────────────────────────

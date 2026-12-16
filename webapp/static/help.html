@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#10131f">
+<meta name="theme-color" content="#f4f4f5">
 <script>
 try { document.documentElement.dataset.theme = localStorage.getItem("harness_theme") || "light"; }
 catch (e) { document.documentElement.dataset.theme = "light"; }
@@ -14,31 +14,31 @@ catch (e) { document.documentElement.dataset.theme = "light"; }
 <link rel="manifest" href="/static/manifest.webmanifest">
 <style>
 :root {
-  --bg: #f4f5f8; --surface: #fff; --line: #e3e7f0; --line-2: #d2d8e8;
-  --t1: #131722; --t2: #3f4a63; --t3: #6a7590; --t4: #95a0b8;
-  --primary: #4f46e5; --primary-h: #4338ca; --primary-soft: #eef1ff;
-  --ok: #079455; --ok-soft: #e7f6ef; --warn: #b54708; --warn-soft: #fef4e6;
+  --bg: #f4f4f5; --surface: #ffffff; --line: #e4e4e7; --line-2: #d4d4d8;
+  --t1: #18181b; --t2: #3f3f46; --t3: #52525b; --t4: #5e5e66;
+  --primary: #4f46e5; --primary-h: #4338ca; --primary-soft: #eef2ff; --on-primary: #ffffff;
+  --ok: #057a46; --ok-soft: #e7f6ef; --warn: #b54708; --warn-soft: #fef4e6;
   --bad: #b42318; --bad-soft: #feecea; --info: #175cd3; --info-soft: #eaf1fd;
   --code-bg: #f5f7fc; --code-line: #dfe3f0; --code-text: #1c2620; --code-head: #61726a;
   --code-btn-bg: #eaeef8; --code-btn-text: #5d688c; --code-btn-hover: #dde7e1; --code-btn-hover-text: #1b2620;
   --code-c: #8c9b93; --code-s: #059669; --code-k: #6366f1;
-  --shadow-xs: 0 1px 2px rgba(23,26,44,.06);
-  --shadow-sm: 0 1px 2px rgba(23,26,44,.05), 0 4px 12px -4px rgba(64,70,140,.10);
-  --topbar-bg: rgba(255,255,255,.75); --thead-bg: #f8f9fd; --row-line: #edf0f8;
-  --chip-bg: #eff1f9; --surface-2: #f4f6fb; --row-hover: #f4f7fd;
+  --shadow-xs: 0 1px 2px rgba(24,24,27,.06);
+  --shadow-sm: 0 1px 2px rgba(24,24,27,.05), 0 4px 12px -4px rgba(24,24,27,.10);
+  --topbar-bg: #ffffff; --thead-bg: #fafafa; --row-line: #ebebee;
+  --chip-bg: #ececef; --surface-2: #f4f4f5; --row-hover: #f4f4f5;
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   /* 时长阶梯(照 tokens.css 口径,2026-11-05 研究二轮;本页自包含,不引 tokens.css) */
   --dur-1: .12s; --dur-2: .18s; --dur-3: .24s; --dur-4: .3s;
 }
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e111c; --surface: #151928; --line: #262c44; --line-2: #323c58;
-  --t1: #e7ebf6; --t2: #c3cbe2; --t3: #919cb9; --t4: #606c8a;
-  --primary: #818cf8; --primary-h: #6366f1; --primary-soft: rgba(99,102,241,.18);
+  --bg: #101012; --surface: #18181b; --line: #27272a; --line-2: #3f3f46;
+  --t1: #fafafa; --t2: #d4d4d8; --t3: #a1a1aa; --t4: #9999a3;
+  --primary: #818cf8; --primary-h: #a5b4fc; --primary-soft: rgba(129,140,248,.15); --on-primary: #101012;
   --ok: #34d399; --ok-soft: rgba(52,211,153,.13); --warn: #fbbf24; --warn-soft: rgba(251,191,36,.13);
   --bad: #f87171; --bad-soft: rgba(248,113,113,.13); --info: #6ea8fe; --info-soft: rgba(110,168,254,.13);
-  --topbar-bg: rgba(11,16,30,.8); --thead-bg: #182032; --row-line: #1f2942;
-  --chip-bg: #1a1f30; --surface-2: #1a1f30; --row-hover: #19223a;
+  --topbar-bg: #18181b; --thead-bg: #1c1c1f; --row-line: #27272a;
+  --chip-bg: #27272a; --surface-2: #1f1f23; --row-hover: #1f1f23;
   --code-bg: #10141f; --code-line: rgba(255,255,255,.08); --code-text: #d7e4dc; --code-head: #8d97b5;
   --code-btn-bg: rgba(255,255,255,.08); --code-btn-text: #a5b5ac;
   --code-btn-hover: rgba(255,255,255,.15); --code-btn-hover-text: #fff;
@@ -49,7 +49,7 @@ html[data-theme="dark"] {
 html[data-theme="dark"] .doc-top { background: var(--topbar-bg); }
 html[data-theme="dark"] .btn-top { background: var(--surface); color: var(--t2); border-color: var(--line-2); }
 html[data-theme="dark"] .btn-top:hover { background: var(--surface-2); }
-html[data-theme="dark"] .btn-top.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+html[data-theme="dark"] .btn-top.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 html[data-theme="dark"] .btn-top.primary:hover { background: var(--primary-h); }
 html[data-theme="dark"] th { background: var(--thead-bg); }
 html[data-theme="dark"] td { border-bottom-color: var(--row-line); }
@@ -68,7 +68,6 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 40; pointer-event
 html[data-theme="dark"] body::after { opacity: .038; }
 @media (prefers-reduced-transparency: reduce) { body::after { display: none } }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
 body { margin: 0; background: var(--bg) url("/static/assets/texture-light.svg?v=6") repeat; color: var(--t1);
        font: 14px/1.75 "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
        -webkit-font-smoothing: antialiased; }
@@ -80,7 +79,7 @@ a:hover { text-decoration: underline; }
 /* ===== 顶栏 ===== */
 .doc-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center;
            justify-content: space-between; padding: 0 32px; height: 60px;
-           background: var(--topbar-bg); backdrop-filter: blur(20px) saturate(1.5);
+           background: var(--topbar-bg);
            border-bottom: 1px solid var(--line); }
 .doc-top .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; color: var(--t1); }
 .doc-top .brand img { width: 32px; height: 32px; border-radius: 8px; }
@@ -88,9 +87,9 @@ a:hover { text-decoration: underline; }
 .doc-top .actions { display: flex; gap: 9px; }
 .btn-top { display: inline-flex; align-items: center; gap: 6px; height: 33px; padding: 0 14px;
            border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none;
-           border: 1px solid var(--line-2); background: var(--surface); color: var(--t2); transition: background var(--dur-2); }
+           border: 1px solid var(--line-2); background: var(--surface); color: var(--t2); }
 .btn-top:hover { background: var(--surface-2); text-decoration: none; }
-.btn-top.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn-top.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .btn-top.primary:hover { background: var(--primary-h); }
 
 /* ===== 布局 ===== */
@@ -104,8 +103,7 @@ a:hover { text-decoration: underline; }
                       text-transform: uppercase; margin: 18px 0 6px; }
 .doc-toc .toc-group:first-child { margin-top: 4px; }
 .doc-toc a { display: block; padding: 4.5px 11px; border-radius: 8px; color: var(--t3);
-             font-size: 12.5px; margin-bottom: 1px;
-             transition: background var(--dur-2), color var(--dur-2); }
+             font-size: 12.5px; margin-bottom: 1px; }
 .doc-toc a:hover { background: #fff; color: var(--t1); text-decoration: none; }
 .doc-toc a.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
 .doc-main { flex: 1; min-width: 0; }
@@ -135,7 +133,6 @@ th { text-align: left; padding: 9px 13px; color: var(--t3); font-weight: 600; fo
      letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px solid var(--line-2);
      background: var(--thead-bg); }
 td { padding: 9px 13px; border-bottom: 1px solid var(--row-line); vertical-align: top; color: var(--t2); }
-tbody tr { transition: background var(--dur-1); }
 tbody tr:hover { background: var(--row-hover); }
 tr:last-child td { border-bottom: 0; }
 td code, th code { font-size: 12px; }
@@ -169,12 +166,10 @@ td code, th code { font-size: 12px; }
 .method.del { background: var(--bad-soft); color: var(--bad); }
 .ep-path { font: 13.5px Consolas, "Courier New", monospace; font-weight: 700; color: var(--t1); }
 .ep-name { color: var(--t3); font-size: 12.5px; margin-left: auto; text-align: right; }
-.ep-caret { color: var(--t4); flex: none; transition: transform var(--dur-2); font-size: 12px; }
-.ep:not(.open) .ep-head:hover .ep-caret { transform: translateX(2px); }
+.ep-caret { color: var(--t4); flex: none; font-size: 12px; }
 .ep.open .ep-caret { transform: rotate(90deg); }
 .ep-body { display: none; padding: 4px 20px 18px; border-top: 1px solid var(--line); }
-.ep.open .ep-body { display: block; animation: epIn var(--dur-2) ease both; }
-@keyframes epIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.ep.open .ep-body { display: block; }
 .ep-body h4 { font-size: 12px; font-weight: 700; color: var(--t3); letter-spacing: .05em;
               margin: 16px 0 6px; text-transform: uppercase; }
 .ep-body p { margin-bottom: 8px; }
@@ -214,52 +209,19 @@ td code, th code { font-size: 12px; }
             color: var(--t3); font-size: 16px; display: flex; align-items: center; justify-content: center; }
 .back-top:hover { color: var(--primary); }
 
-/* ===== 质感与动效(与看板同一套语言) ===== */
-/* 按钮:顶部内高光 + 按压下沉,键帽式物理反馈 */
-.btn-top { transition: background var(--dur-2), transform var(--dur-1) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
-           box-shadow: inset 0 1px 0 rgba(255,255,255,.5), var(--shadow-xs); }
-.btn-top:hover { transform: translateY(-1px); }
-.btn-top:active { transform: translateY(0) scale(.97);
-  box-shadow: inset 0 2px 4px rgba(16,24,40,.12); }
-.btn-top.primary { box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 4px 14px -4px rgba(79,70,229,.5); }
-.btn-top.primary:active { box-shadow: inset 0 2px 5px rgba(0,0,0,.28); }
-html[data-theme="dark"] .btn-top { box-shadow: inset 0 1px 0 rgba(255,255,255,.07), var(--shadow-xs); }
-html[data-theme="dark"] .btn-top.primary {
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 4px 14px -4px rgba(99,102,241,.5); }
-/* 卡片族悬停:边框加深 + 阴影浮起;展开中的接口条目描边带主色 */
-.ep, .card-block, .faq-item, .concept { transition: border-color var(--dur-2), box-shadow var(--dur-2) var(--ease-out); }
+/* ===== 质感(与看板同一套中性语言;本页无装饰动效) ===== */
+/* 卡片族悬停:边框加深 + 中性阴影;展开中的接口条目描边带主色 */
 .ep:hover, .card-block:hover, .faq-item:hover { border-color: var(--line-2); box-shadow: var(--shadow-sm); }
 .ep.open { border-color: color-mix(in srgb, var(--primary) 32%, var(--line)); }
-.concept { transition: border-color var(--dur-2), transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
-.concept:hover { transform: translateY(-2px); border-color: var(--line-2); box-shadow: var(--shadow-sm); }
-.copy-btn { transition: background var(--dur-2), transform var(--dur-1); }
-.copy-btn:active { transform: scale(.94); }
+.concept:hover { border-color: var(--line-2); box-shadow: var(--shadow-sm); }
 /* 暗色卡片顶部倒角:1px 亮 hairline,与看板一致 */
 html[data-theme="dark"] :is(.card-block, .ep, .concept, .faq-item, .code-block) {
   border-top-color: rgba(255,255,255,.08); }
-/* 接口条目展开体:缓出曲线与看板统一 */
-.ep.open .ep-body { animation: epIn var(--dur-2) var(--ease-out) both; }
-/* 主题切换过渡:切换瞬间全要素颜色过渡(JS 挂 html.theme-anim,340ms 后摘除) */
-html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *::after {
-  transition: background-color var(--dur-4) ease, border-color var(--dur-4) ease, color var(--dur-4) ease,
-              fill var(--dur-4) ease, box-shadow var(--dur-4) ease !important; }
-/* 回到顶部:离顶 480px 才浮现(与看板一致) */
-.back-top { opacity: 0; pointer-events: none; transform: translateY(10px);
-            transition: opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out), color var(--dur-2); }
+/* 回到顶部:离顶 480px 才浮现(与看板一致;即时显隐,无过渡) */
+.back-top { opacity: 0; pointer-events: none; transform: translateY(10px); }
 .back-top.show { opacity: 1; pointer-events: auto; transform: none; }
-.back-top.show:hover { transform: translateY(-2px); }
-/* 顶栏离开顶部后落影 */
-.doc-top.scrolled { box-shadow: 0 8px 18px -14px rgba(16,24,40,.4); }
-html[data-theme="dark"] .doc-top.scrolled { box-shadow: 0 8px 18px -12px rgba(0,0,0,.55); }
-/* 章节滚动浮现:JS 标 body.doc-anim 才生效(无 JS 不藏内容);章节进入视口时挂 doc-r,
-   子元素级差上浮 */
-@media (prefers-reduced-motion: no-preference) {
-  body.doc-anim .doc-sec.doc-r > * { animation: docRise .45s var(--ease-out) both; } /* 豁免:营销档 */
-  body.doc-anim .doc-sec.doc-r > :nth-child(2) { animation-delay: 55ms; } /* 豁免:错峰延迟 */
-  body.doc-anim .doc-sec.doc-r > :nth-child(3) { animation-delay: 110ms; } /* 豁免:错峰延迟 */
-  body.doc-anim .doc-sec.doc-r > :nth-child(n+4) { animation-delay: 165ms; } /* 豁免:错峰延迟 */
-}
-@keyframes docRise { from { opacity: 0; transform: translateY(10px); } }
+/* 顶栏离开顶部后落一层中性阴影 */
+.doc-top.scrolled { box-shadow: var(--shadow-sm); }
 
 @media (max-width: 900px) {
   .doc-toc { display: none; }
@@ -289,7 +251,7 @@ html[data-theme="dark"] .doc-top.scrolled { box-shadow: 0 8px 18px -12px rgba(0,
   <div class="toc-group">上手</div>
   <a href="#quickstart">快速开始</a>
   <a href="#concepts">核心概念</a>
-  <a href="#workflow">六步工作流</a>
+  <a href="#workflow">四站闭环工作流</a>
   <div class="toc-group">接入</div>
   <a href="#auth">鉴权方式</a>
   <a href="#api-auth">API · 认证与会话</a>
@@ -341,7 +303,7 @@ python scripts/verify.py</pre></div>
     <div class="concept"><div class="c-t"><span class="dot-n">3</span>管线版本</div>
       <p>被测的交通分析算法,<code class="inline">pipeline/versions.py</code> 中 v0(基线)/v1/v2(两轮迭代)共存注册。版本只进不改 —— 出现新 badcase 时新增 v3,而不是修改 v2。</p></div>
     <div class="concept"><div class="c-t"><span class="dot-n">4</span>自进化闭环</div>
-      <p><b>评测 → 定位失败 → 迭代 → 回归验证</b>的循环。迭代纪律固化在代码里:最多 2 轮、单轮提升 &lt;5% 即停(收益递减)、任何已通过案例回归则一票否决。</p></div>
+      <p><b>badcase 反馈 → 评测集 → 验证 → 归档</b>的闭合环路。迭代纪律固化在代码里:最多 2 轮、单轮提升 &lt;5% 即停(收益递减)、任何已通过案例回归则一票否决。</p></div>
   </div>
 
   <h3 class="sec-h">判分规则(checks)类型</h3>
@@ -375,17 +337,15 @@ python scripts/verify.py</pre></div>
 </section>
 
 <section class="doc-sec" id="workflow">
-  <h2>六步工作流</h2>
-  <p class="lead">每一步都有页面与 API 承接,这是本产品的标准使用路径。</p>
+  <h2>四站闭环工作流</h2>
+  <p class="lead">四站首尾相接,每一站都有页面与 API 承接,这是本产品的标准使用路径。</p>
   <ol class="flow-steps">
-    <li><b>收集反馈</b>线上点踩、人工抽检或外业巡查发现坏结果。</li>
-    <li><b>沉淀 replaycase</b>看板「Case 管理」填写表单,或调 <code class="inline">POST /api/cases</code>;保存到 <code class="inline">cases/&lt;标签&gt;/</code> 并自动加入当前评测集。</li>
-    <li><b>运行评测</b>看板点「运行评测 / 运行完整自进化循环」,或 <code class="inline">python -m harness.evolve</code>。</li>
-    <li><b>定位失败</b>评测看板按失败标签聚类展示通过率,剩余失败一目了然。</li>
-    <li><b>迭代管线</b>在 <code class="inline">pipeline/versions.py</code> 新增 v3 并注册,每轮只改一类问题。</li>
-    <li><b>回归验证</b>「版本对比」逐 case 差分 + <code class="inline">python scripts/verify.py</code> 不变量校验,通过才算合入。</li>
+    <li><b>badcase 反馈</b>线上点踩、人工抽检或外业巡查发现坏结果;看板「Case 管理」填写表单,或调 <code class="inline">POST /api/cases</code>;保存到 <code class="inline">cases/&lt;标签&gt;/</code> 并自动加入当前评测集。</li>
+    <li><b>评测集</b>把用例按评测集归组并版本化,评测范围来自 <code class="inline">evalsets/</code> 清单;同一批 case 可组成全量集 / 雨天场景集等多套评测集。</li>
+    <li><b>验证</b>看板点「运行评测 / 运行完整自进化循环」,或 <code class="inline">python -m harness.evolve</code>;「版本对比」逐 case 差分 + <code class="inline">python scripts/verify.py</code> 不变量校验,提升且无回归才算通过。</li>
+    <li><b>归档</b>通过验证的报告归档到 <code class="inline">reports/</code>,并可按进化轨迹回放;未通过的版本留在原地供复核。</li>
   </ol>
-  <p>循环回到第 1 步:新的 badcase 持续回流,评测集随之增长,管线得分被一次次推向更高。</p>
+  <p>归档报告与新 badcase 持续回流:下一轮从 badcase 反馈站再出发,评测集随之增长,管线得分被一次次推向更高。</p>
 </section>
 
 <section class="doc-sec" id="auth">
@@ -492,7 +452,7 @@ curl -H <span class="s">"X-API-Token: &lt;你的令牌&gt;"</span> http://127.0.
       <p>给容器编排器/看门狗判定「<b>进程是否活着</b>」:零依赖检查,进程在即 200,不会因资产或权限问题失败——重启判定用它,避免误杀;<code class="inline">uptime_s</code> 识别反复崩溃重启。</p>
       <h4>响应 200</h4>
       <div class="code-block"><div class="code-head"><span>JSON</span><button class="copy-btn">复制</button></div>
-<pre>{ <span class="k">"status"</span>: <span class="s">"alive"</span>, <span class="k">"app_version"</span>: <span class="s">"2.4.0"</span>, <span class="k">"uptime_s"</span>: 86400 }</pre></div>
+<pre>{ <span class="k">"status"</span>: <span class="s">"alive"</span>, <span class="k">"app_version"</span>: <span class="s">"2.4.1"</span>, <span class="k">"uptime_s"</span>: 86400 }</pre></div>
     </div>
   </div>
 
@@ -503,7 +463,7 @@ curl -H <span class="s">"X-API-Token: &lt;你的令牌&gt;"</span> http://127.0.
       <p>给编排器(Docker healthcheck/反代上游健康检查)判定「<b>能否接流量</b>」:四类存储目录存在且可列即 200,任一失败 503(带 <code class="inline">checks</code> 逐项布尔与 <code class="inline">detail</code>)。Dockerfile 与 compose 的 healthcheck 即指向此端点。</p>
       <h4>响应 200 / 503</h4>
       <div class="code-block"><div class="code-head"><span>JSON</span><button class="copy-btn">复制</button></div>
-<pre>{ <span class="k">"status"</span>: <span class="s">"ready"</span>, <span class="k">"app_version"</span>: <span class="s">"2.4.0"</span>,
+<pre>{ <span class="k">"status"</span>: <span class="s">"ready"</span>, <span class="k">"app_version"</span>: <span class="s">"2.4.1"</span>,
   <span class="k">"checks"</span>: { <span class="k">"cases"</span>: true, <span class="k">"evalsets"</span>: true, <span class="k">"reports"</span>: true, <span class="k">"datasets"</span>: true } }
 <span class="c">// 503 时 status 为 "not_ready",失败项为 false 并带 "detail": "存储目录未就绪:cases"</span></pre></div>
     </div>
@@ -948,7 +908,7 @@ curl -s <span class="s">"$BASE/api/compare?a=report_v1_20260915T021603&b=report_
   <div class="faq-item"><div class="q">LLM 用在哪里?没配 API Key 会怎样?</div>
     <div class="a">LLM 只做规则判不了的三件事:坏例沉淀助手(草稿需人工确认)、结论文本质量评分(LLM-as-Judge)、失败诊断(分析者+评审者双智能体)。未配置 <code class="inline">LLM_API_KEY</code> 时自动降级为离线确定性 Mock —— 全功能可演示、零成本、可复现。配置三个环境变量即可接入任意 OpenAI 兼容端点,详见 <code class="inline">docs/LLM.md</code> 与右侧常驻的「智能助手」面板。</div></div>
   <div class="faq-item"><div class="q">看板有哪些效率功能?</div>
-    <div class="a"><code class="inline">Ctrl/⌘+K</code> 命令面板可直达页面、报告与命令(运行自进化、回放、导出、切换明暗);左栏任务区列表支持文本搜索(报告按 ID/版本,case 按 ID/标题/标签/数据集);报告详情可「导出 JSON」、case 详情可「复制 JSON」;进化回放支持暂停/继续;版本对比支持一键展开全部差分与 A/B 得分对比条;沉淀 case 时可一键「沿用 v2 参考判定」;删除类操作均为样式化确认弹窗,Esc 可取消。</div></div>
+    <div class="a"><code class="inline">Ctrl/⌘+K</code> 命令面板可直达页面、报告与命令(运行自进化、回放、导出、切换明暗);左栏任务区列表支持文本搜索(报告按 ID/版本,case 按 ID/标题/标签/数据集);报告详情可「导出 JSON」、case 详情可「复制 JSON」;进化回放逐轮展示得分与回归证据;版本对比支持一键展开全部差分与 A/B 得分对比条;沉淀 case 时可一键「沿用 v2 参考判定」;删除类操作均为样式化确认弹窗,Esc 可取消。</div></div>
   <div class="faq-item"><div class="q">默认账号是什么?如何重置?</div>
     <div class="a">账号名固定 <b>admin</b>(可用 <code class="inline">ADMIN_USER</code> 改);口令在首次启动时确定:设了 <code class="inline">ADMIN_PASSWORD</code> 就用它,否则随机生成并<b>只在控制台打印一次</b>,仓库与文档里不存在任何默认口令。忘记口令:停止服务,删除 <code class="inline">webapp/auth.json</code> 后重启,按控制台提示的新口令登录。</div></div>
   <div class="faq-item"><div class="q">如何新增管线版本 v3?</div>
@@ -966,7 +926,7 @@ curl -s <span class="s">"$BASE/api/compare?a=report_v1_20260915T021603&b=report_
 </main>
 </div>
 
-<button class="back-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="回到顶部">↑</button>
+<button class="back-top" onclick="window.scrollTo(0, 0)" title="回到顶部">↑</button>
 
 <script>
 "use strict";
@@ -1003,23 +963,20 @@ const spy = () => {
 document.addEventListener("scroll", spy, { passive: true });
 spy();
 
-// 主题切换(与工作台共享偏好;切换瞬间挂 theme-anim 做全要素颜色过渡)
+// 主题切换(与工作台共享偏好;即时落色,无过渡)
 const themeBtn = document.getElementById("theme-toggle");
 const syncThemeBtn = () => { themeBtn.textContent = document.documentElement.dataset.theme === "dark" ? "☀" : "☾"; };
 themeBtn.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
-  document.documentElement.classList.add("theme-anim");
-  clearTimeout(themeBtn._t);
-  themeBtn._t = setTimeout(() => document.documentElement.classList.remove("theme-anim"), 340);
   try { localStorage.setItem("harness_theme", next); } catch {}
   document.querySelector('meta[name="theme-color"]')   // 移动端状态栏/标题栏随主题联动
-    ?.setAttribute("content", next === "dark" ? "#0e111c" : "#f4f5f8");
+    ?.setAttribute("content", next === "dark" ? "#101012" : "#f4f4f5");
   syncThemeBtn();
 });
 syncThemeBtn();
 document.querySelector('meta[name="theme-color"]')
-  ?.setAttribute("content", document.documentElement.dataset.theme === "dark" ? "#0e111c" : "#f4f5f8");
+  ?.setAttribute("content", document.documentElement.dataset.theme === "dark" ? "#101012" : "#f4f4f5");
 
 // 回到顶部:离顶 480px 浮现;顶栏离顶落影
 const backTop = document.querySelector(".back-top");
@@ -1031,19 +988,6 @@ const onScroll = () => {
 document.addEventListener("scroll", onScroll, { passive: true });
 onScroll();
 
-// 章节滚动浮现:无 JS / 减弱动态时不生效,内容永不隐藏
-const reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-if (!reduced && "IntersectionObserver" in window) {
-  document.body.classList.add("doc-anim");
-  const io = new IntersectionObserver(entries => {
-    for (const en of entries) {
-      if (!en.isIntersecting) continue;
-      en.target.classList.add("doc-r");
-      io.unobserve(en.target);
-    }
-  }, { threshold: 0.05, rootMargin: "0px 0px -4% 0px" });
-  document.querySelectorAll(".doc-sec").forEach(sec => io.observe(sec));
-}
 if ("serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});

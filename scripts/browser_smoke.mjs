@@ -49,6 +49,42 @@ const TABS = {
 // 第 8 条旅程的抽样元素:常态下带过渡动画的常见控件(没有过渡的元素不计入有效样本)
 const TRANSITION_SELECTORS = [".nav-item", ".btn", ".entry-card", "#theme-toggle", ".side-toggle",
   ".topbar-panetoggle", ".vcard", ".card"];
+// 390 触控热区扫描的交互元素清单(关键按钮/输入/触屏选择器;.row-sel-hit 另量 44×44)
+const TOUCH_SELECTORS = [".btn", ".btn-hero", ".icon-btn", ".theme-btn", ".linklike",
+  ".topbar-panetoggle", ".topbar-cmdk", ".chip2.click", ".nav-item", ".mobile-menu-btn",
+  ".toast-act", ".diff-toggle", ".back-top", ".cmdk-item", "details summary", ".tp-item",
+  ".station.click", "input:not([type=checkbox])", "select", "textarea", ".login-card input",
+  ".row-sel-hit"];
+const DRAFT_COMPLAINT = "冒烟回归:学府路雨天早高峰被误判为缓行,应判为拥堵";
+// Settings 正常态侧桩快照:字段齐全(hot_reloaded/requires_restart 项按 snapshot() 契约),只在页面内临时替换 fetch 返回
+const SETTINGS_STUB = {
+  env_file: ".env", env_file_exists: true, secrets_masked: true,
+  hot_reloaded: [{
+    key: "LLM_MODEL", set: true, value: "mock-model", secret: false, restart_required: false,
+    source: "file", default: "mock", example: "mock-model", description: "模型名称(冒烟侧桩快照)",
+  }],
+  requires_restart: [{
+    key: "HOST", set: false, value: "", secret: false, restart_required: true,
+    source: "default", default: "127.0.0.1", example: "127.0.0.1", description: "监听地址(冒烟侧桩快照)",
+  }],
+  restart_pending_keys: [],
+  note: "侧桩快照:仅由冒烟页面内临时 fetch 替换返回,不读写服务器 .env",
+};
+// 各页签结论文案断言:零报告(评测前)与单报告无基线(journey5 仅 1 份 reports / 全程无 /api/evolve)
+const ZERO_REPORT_EXPECT = {
+  dashboard: { must: [/尚未建立基线结论/] },
+  cases: { must: [/Case 库共 \d+ 条可重放用例/] },
+  compare: { must: [/报告不足两份/, /较基线/] },
+  analyze: { must: [/尚未生成评测报告/, /基线/] },
+  settings: { must: [/配置读取受限/] },
+};
+const ONE_REPORT_EXPECT = {
+  dashboard: { must: [/仅有/, /一份报告/, /尚无可对比基线/] },
+  cases: { must: [/Case 库共 \d+ 条可重放用例/] },
+  compare: { must: [/报告不足两份/, /较基线/] },
+  analyze: { must: [/同评测集暂无基线报告可对比/] },
+  settings: { must: [/配置读取受限/] },
+};
 const CASE_TITLE = "浏览器冒烟回归用例";
 const CASE_LABEL = "冒烟回归";
 const CASE_NOTES = "node scripts/browser_smoke.mjs 自动回归生成";
@@ -203,6 +239,24 @@ const PAGE_HELPERS = `(() => {
   const shown = target => shownEl(typeof target === "string" ? document.querySelector(target) : target);
   const tag = el => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
     + (typeof el.className === "string" && el.className ? "." + el.className.trim().split(/\\s+/).slice(0, 2).join(".") : "");
+  // 祖先可见性:祖先 display/visibility/opacity/hidden 或裁切容器宽高归零都算不可见
+  const deepShown = el => {
+    if (!el || typeof el.getBoundingClientRect !== "function") return false;
+    for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (n.hidden || cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse"
+        || parseFloat(cs.opacity) <= 0.01) return false;
+      const nr = n.getBoundingClientRect();
+      if ((cs.overflow !== "visible" || cs.overflowX !== "visible" || cs.overflowY !== "visible")
+        && (nr.width <= 1 || nr.height <= 1)) return false;
+    }
+    return shownEl(el);
+  };
+  const rectOverlap = (a, b) => {
+    const ix = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+    const iy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    return ix * iy;
+  };
   // View Transition 在途数:getAnimations() 未必带得上 ::view-transition 伪元素的动画,
   // 这里只包一层计数(不改变其行为),供「等动画走完」判断
   let vtInFlight = 0;
@@ -251,6 +305,137 @@ const PAGE_HELPERS = `(() => {
       return { sel, raw, max: raw.split(",").reduce((m, s) => Math.max(m, parseFloat(s) || 0), 0) };
     }).filter(Boolean),
     width: sel => { const el = document.querySelector(sel); return el ? el.getBoundingClientRect().width : null; },
+    deepShown,
+    // 触控热区扫描:只量深可见元素;高度 <44 违约,.row-sel-hit 另量宽度 ≥44
+    touchScan: sels => {
+      const seen = new Set(), bySelector = {}, violations = [], samples = [];
+      for (const sel of sels) {
+        let els = [];
+        try { els = [...document.querySelectorAll(sel)]; } catch { continue; }
+        for (const el of els) {
+          if (seen.has(el) || !deepShown(el)) continue;
+          seen.add(el);
+          const r = el.getBoundingClientRect();
+          const w = Math.round(r.width * 10) / 10, h = Math.round(r.height * 10) / 10;
+          bySelector[sel] = (bySelector[sel] || 0) + 1;
+          const isHit = el.classList.contains("row-sel-hit");
+          if (h < 43.5 || (isHit && w < 43.5)) {
+            if (violations.length < 12) violations.push(sel + " " + tag(el) + " " + w + "×" + h);
+          }
+          if (samples.length < 8) samples.push(tag(el) + " " + Math.round(w) + "×" + Math.round(h));
+        }
+      }
+      return { count: seen.size, bySelector, violations, samples };
+    },
+    // 结论条与主操作(先把滚动复位到顶部,再看首屏)
+    conclusion: tab => {
+      const scroller = document.querySelector("#scroll-area");
+      if (scroller && scroller.scrollTop) scroller.scrollTop = 0;
+      if (window.scrollTo) window.scrollTo(0, 0);
+      const box = document.querySelector("#page-conclusion");
+      const textEl = box && box.querySelector(".concl-text");
+      const clone = textEl ? textEl.cloneNode(true) : null;
+      let small = "";
+      if (clone) {
+        const sm = clone.querySelector("small");
+        if (sm) { small = sm.textContent.replace(/\\s+/g, " ").trim(); sm.remove(); }
+      }
+      const main = clone ? clone.textContent.replace(/\\s+/g, " ").trim() : "";
+      const full = textEl ? textEl.textContent.replace(/\\s+/g, " ").trim() : "";
+      const action = box && box.querySelector(".concl-action");
+      const ar = action ? action.getBoundingClientRect() : null;
+      const actionShown = action ? shownEl(action) : false;
+      const tabEl = document.querySelector("#tab-" + tab);
+      const primaries = tabEl ? [...tabEl.querySelectorAll(".btn")].filter(el => shownEl(el)
+        && !el.classList.contains("secondary") && !el.classList.contains("danger")) : [];
+      return {
+        hidden: !box || box.hidden, shown: shownEl(box), main, small, full,
+        actionCount: box ? box.querySelectorAll(".concl-action").length : 0,
+        actionShown,
+        actionRect: ar ? { top: Math.round(ar.top), bottom: Math.round(ar.bottom),
+          left: Math.round(ar.left), right: Math.round(ar.right) } : null,
+        actionInView: !!ar && actionShown && ar.top >= -0.5 && ar.bottom <= innerHeight + 0.5
+          && ar.left >= -0.5 && ar.right <= innerWidth + 0.5,
+        tabPrimary: primaries.map(el => (el.textContent || "").trim().slice(0, 40)),
+        subShown: shownEl(document.querySelector("#page-sub")),
+        subText: ((document.querySelector("#page-sub") || {}).textContent || "").replace(/\\s+/g, " ").trim(),
+      };
+    },
+    // toast 快照:读屏属性、毛玻璃、动作按钮与可见表单/#baseline-pick 的相交面积
+    toastCheck: () => {
+      const el = document.querySelector("#toast");
+      if (!el) return null;
+      const cs = getComputedStyle(el), tr = el.getBoundingClientRect();
+      const overlaps = [];
+      const targets = [...document.querySelectorAll("input, select, textarea")]
+        .filter(n => !el.contains(n) && deepShown(n));
+      const bp = document.querySelector("#baseline-pick");
+      if (bp && deepShown(bp) && !targets.includes(bp)) targets.push(bp);
+      for (const n of targets) {
+        const area = rectOverlap(tr, n.getBoundingClientRect());
+        if (area > 0) overlaps.push(tag(n) + "×" + Math.round(area));
+      }
+      const act = el.querySelector(".toast-act");
+      return {
+        shown: shownEl(el), hidden: !!el.hidden, inert: !!el.inert, show: el.classList.contains("show"),
+        role: el.getAttribute("role"), ariaLive: el.getAttribute("aria-live"),
+        backdropFilter: cs.backdropFilter || cs.webkitBackdropFilter || "",
+        backgroundImage: cs.backgroundImage || "",
+        actionCount: el.querySelectorAll(".toast-act").length,
+        actionText: act ? (act.textContent || "").trim() : "",
+        rect: { top: Math.round(tr.top), bottom: Math.round(tr.bottom),
+          left: Math.round(tr.left), right: Math.round(tr.right) },
+        overlaps,
+      };
+    },
+    // 四站闭环几何/文字/灯色快照
+    loopInfo: () => {
+      const scope = document.querySelector("#tab-dashboard");
+      const ring = scope && scope.querySelector(".loop-ring");
+      if (!ring) return { error: "看板缺少 .loop-ring" };
+      const stations = [...ring.querySelectorAll(".station")];
+      const cols = getComputedStyle(ring).gridTemplateColumns || "";
+      const tracks = cols.trim() ? cols.trim().split(/\\s+/).length : 0;
+      const loopback = scope.querySelector(".loop .loopback");
+      const lbLabel = scope.querySelector(".loop .loopback .lb-label");
+      const ringBefore = getComputedStyle(ring, "::before");
+      return {
+        tracks, cols, count: stations.length,
+        ringBeforeStyle: ringBefore.borderTopStyle, ringBeforeWidth: ringBefore.borderTopWidth,
+        flowDots: ring.querySelectorAll(".flow-dot").length,
+        loopback: {
+          shown: shownEl(loopback), text: lbLabel ? (lbLabel.textContent || "").replace(/\\s+/g, " ").trim() : "",
+          borderTop: loopback ? getComputedStyle(loopback).borderTopStyle : "",
+        },
+        stations: stations.map(el => {
+          const r = el.getBoundingClientRect();
+          const lamps = [...el.querySelectorAll(".sig-lights .lamp")];
+          return {
+            tag: el.tagName, role: el.getAttribute("role"), ariaLabel: el.getAttribute("aria-label"),
+            ariaCurrent: el.getAttribute("aria-current"), isCurrent: el.classList.contains("is-current"),
+            lightsCount: el.querySelectorAll(".sig-lights").length, lampCount: lamps.length,
+            lampClass: lamps[0] ? String(lamps[0].className || "") : "",
+            after: getComputedStyle(el, "::after").content,
+            title: ((el.querySelector(".s-title") || {}).textContent || "").trim(),
+            rect: { top: Math.round(r.top), left: Math.round(r.left),
+              w: Math.round(r.width), h: Math.round(r.height) },
+          };
+        }),
+      };
+    },
+    // 静态外观快照:毛玻璃 / 背景渐变 / 伪元素光斑
+    flatProbe: sel => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const cs = getComputedStyle(el), bf = getComputedStyle(el, "::before");
+      return {
+        backdropFilter: cs.backdropFilter || cs.webkitBackdropFilter || "",
+        backgroundImage: cs.backgroundImage || "",
+        backgroundClip: cs.backgroundClip || "",
+        webkitBackgroundClip: cs.webkitBackgroundClip || "",
+        beforeContent: bf.content, beforeImage: bf.backgroundImage || "",
+      };
+    },
     // 元素自身的过渡 / 动画都已停稳(读宽度之类的几何值之前先等它)
     settled: sel => { const el = document.querySelector(sel); return !!el && el.getAnimations().every(a => a.playState !== "running"); },
     // 像用户那样把它滚进视口:首屏以下的内容有滚动驱动的入场动画(app.css 的 animation-timeline: view()),
@@ -462,6 +647,14 @@ async function type(selector, text, label = selector) {
   if (got !== text) throw new Error(`${label}:输入后取值为 ${JSON.stringify(got)},期望 ${JSON.stringify(text)}`);
 }
 
+/** 真实键盘敲一次:Enter 带 text 触发默认动作;方向键/Tab 用 rawKeyDown */
+async function keyTap(key, code, vk, text = "") {
+  const base = { key, code, windowsVirtualKeyCode: vk };
+  if (text) await page.send("Input.dispatchKeyEvent", { type: "keyDown", ...base, text });
+  else await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+
 /** 点侧栏导航切到某页签,等它的主内容渲染出来、顶栏标题换过来 */
 async function gotoTab(tab) {
   const spec = TABS[tab];
@@ -501,6 +694,134 @@ async function screenshot(view) {
   fs.writeFileSync(path.join(outDir, name), png);
   shots.push({ file: name, width: w, height: h, bytes: png.length });
   return name;
+}
+
+/** 结论条断言:可见、非空、非加载占位、含数字或 基线/较/pt;主操作首屏内;#tab-* 内无可见主按钮 */
+async function tabConclusion(tab, label, { must = [], forbid = [] } = {}) {
+  const c = await evaluate(`__smoke.conclusion(${q(tab)})`);
+  const fail = msg => new Error(`${label}:${msg}`);
+  if (c.hidden || !c.shown) throw fail("#page-conclusion 不可见或仍 hidden");
+  if (!c.full) throw fail(".concl-text 为空");
+  if (/正在/.test(c.full)) throw fail(`.concl-text 仍是加载占位:${JSON.stringify(c.full.slice(0, 60))}`);
+  if (!/[0-9]|基线|较|pt/.test(c.full)) {
+    throw fail(`.concl-text 缺数字或 基线/较/pt 依据:${JSON.stringify(c.full.slice(0, 100))}`);
+  }
+  for (const re of must) {
+    if (!re.test(c.main)) throw fail(`主句未命中 ${re}:${JSON.stringify(c.main.slice(0, 120))}`);
+  }
+  for (const re of forbid) {
+    if (re.test(c.full)) throw fail(`文本不应命中 ${re}:${JSON.stringify(c.full.slice(0, 120))}`);
+  }
+  if (c.actionCount !== 1) throw fail(`.concl-action 应恰有 1 个主操作,实际 ${c.actionCount}`);
+  if (!c.actionShown || !c.actionInView) {
+    throw fail(`主操作在 scrollTop=0 时不在首屏内:rect ${JSON.stringify(c.actionRect)},视口 ${viewport.width}×${viewport.height}`);
+  }
+  if (c.tabPrimary.length) throw fail(`#tab-${tab} 内仍有可见主按钮(应全部 secondary):${JSON.stringify(c.tabPrimary)}`);
+  if (viewport.width === 1024 && !(c.subShown && c.subText)) {
+    throw fail(`1024px 顶栏 #page-sub 不可见或为空(${JSON.stringify(c.subText)})`);
+  }
+  return c;
+}
+
+/** 静态外观断言:无 backdrop-filter / 背景渐变文字 / ::before 光斑 */
+async function assertFlatStyle(selector, label) {
+  const s = await evaluate(`__smoke.flatProbe(${q(selector)})`);
+  if (!s) throw new Error(`${label}:找不到 ${selector}`);
+  if (s.backdropFilter && s.backdropFilter !== "none") {
+    throw new Error(`${label}:${selector} 仍有 backdrop-filter(${s.backdropFilter})`);
+  }
+  if (/gradient/i.test(s.backgroundImage)) {
+    throw new Error(`${label}:${selector} 背景仍含渐变(${s.backgroundImage})`);
+  }
+  if (s.backgroundClip === "text" || s.webkitBackgroundClip === "text") {
+    throw new Error(`${label}:${selector} 仍使用背景渐变文字`);
+  }
+  if (s.beforeContent && s.beforeContent !== "none" && s.beforeContent !== "normal"
+      && /gradient/i.test(s.beforeImage)) {
+    throw new Error(`${label}:${selector} ::before 仍有光斑/渐变(${s.beforeImage})`);
+  }
+}
+
+/** 强制 :hover 伪类读 transform/box-shadow 前后值,断言 hover 无位移、无阴影变化 */
+async function assertHoverStable(selector, label) {
+  const { root } = await page.send("DOM.getDocument", { depth: 0 });
+  const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector });
+  if (!nodeId) throw new Error(`${label}:找不到 ${selector}`);
+  await page.send("CSS.enable");
+  const read = () => evaluate(`(() => {
+    const el = document.querySelector(${q(selector)});
+    const cs = getComputedStyle(el);
+    return { transform: cs.transform, boxShadow: cs.boxShadow };
+  })()`);
+  const before = await read();
+  await page.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
+  await evaluate("new Promise(r => requestAnimationFrame(r))");
+  const after = await read();
+  await page.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+  if (before.transform !== after.transform) {
+    throw new Error(`${label}:${selector} hover 仍位移(${before.transform} → ${after.transform})`);
+  }
+  if (before.boxShadow !== after.boxShadow) {
+    throw new Error(`${label}:${selector} hover 仍改变阴影(${before.boxShadow} → ${after.boxShadow})`);
+  }
+}
+
+const parseHealth = text => {
+  const m = /服务在线 · (\d+) cases/.exec(text || "");
+  return m ? Number(m[1]) : null;
+};
+
+/** 等 Case 表单的联动链路(路段下拉 → v2 参考判定)全部落定,避免切走/重绘时旧请求回写已卸载节点 */
+async function waitCaseFormSettled() {
+  await waitFor(`${shown("#c-ref .hint")}`, "Case 表单参考判定异步就绪", 6000);
+}
+
+/** 遮挡救援场景:先在 rAF 前把探针滚进 toast 区域制造真实相交,再等 rescue 滚回视口中部且不再相交 */
+async function rescueScenario(selector, { focus, focusId = "", label }) {
+  const pre = await evaluate(`(() => {
+    hideToast();
+    const sc = document.querySelector("#scroll-area");
+    const usesWindow = !sc || getComputedStyle(sc).overflowY === "visible";
+    if (usesWindow) window.scrollTo(0, 0);
+    else sc.scrollTop = 0;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    toast("已沿用参考判定", false, { duration: 60000 });
+    const t = document.querySelector("#toast");
+    const tr = t.getBoundingClientRect();
+    const el = document.querySelector(${q(selector)});
+    if (!el) return { error: "找不到探针元素" };
+    const r0 = el.getBoundingClientRect();
+    const delta = r0.top - (tr.top - 22);
+    if (usesWindow) window.scrollTo(0, window.scrollY + delta);
+    else sc.scrollTop += delta;
+    const r1 = el.getBoundingClientRect();
+    ${focus ? "el.focus();" : ""}
+    const ix = Math.max(0, Math.min(r1.right, tr.right) - Math.max(r1.left, tr.left));
+    const iy = Math.max(0, Math.min(r1.bottom, tr.bottom) - Math.max(r1.top, tr.top));
+    return { overlap: Math.round(ix * iy), top: Math.round(r1.top), bottom: Math.round(r1.bottom),
+      toastTop: Math.round(tr.top), toastBottom: Math.round(tr.bottom), usesWindow,
+      active: document.activeElement && document.activeElement.id };
+  })()`);
+  if (pre.error) throw new Error(`${label}:${pre.error}`);
+  if (pre.overlap <= 0) throw new Error(`${label}:未能制造与 toast 的真实相交:${JSON.stringify(pre)}`);
+  const post = await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const el = document.querySelector(${q(selector)});
+    const r = el.getBoundingClientRect();
+    const t = document.querySelector("#toast");
+    const tc = t.getBoundingClientRect();
+    const ix = Math.max(0, Math.min(r.right, tc.right) - Math.max(r.left, tc.left));
+    const iy = Math.max(0, Math.min(r.bottom, tc.bottom) - Math.max(r.top, tc.top));
+    resolve({ show: t.classList.contains("show"), hidden: !!t.hidden,
+      active: document.activeElement && document.activeElement.id,
+      overlap: Math.round(ix * iy), centerY: Math.round((r.top + r.bottom) / 2), mid: Math.round(innerHeight / 2) });
+  })))`);
+  if (!post.show || post.hidden) throw new Error(`${label}:toast 未进入 show 态`);
+  if (post.overlap > 0) throw new Error(`${label}:rescue 后仍与 toast 相交(面积 ${post.overlap})`);
+  if (Math.abs(post.centerY - post.mid) > 140) {
+    throw new Error(`${label}:rescue 后未回到视口中部(centerY=${post.centerY}, 视口中线=${post.mid})`);
+  }
+  if (focus && post.active !== focusId) throw new Error(`${label}:rescue 不应抢焦点(active=${post.active})`);
+  return `${label} 相交 ${pre.overlap}px² → rescue 后 0px² 且居中(y=${post.centerY}/${post.mid})`;
 }
 
 // ══════════════════ 网络与控制台采集 ══════════════════
@@ -783,6 +1104,14 @@ async function journey1() {
   });
   await settle();
   await check("1.6", "截图:登录页", async () => `已存 ${await screenshot("login")}`);
+  await check("1.6b", "登录页视觉基线:登录卡/按钮/主题钮无毛玻璃、渐变文字与光斑,hover 无位移或阴影变化", async () => {
+    for (const sel of ["#view-login .login-card", "#view-login .login-card .btn", "#view-login .theme-btn"]) {
+      await assertFlatStyle(sel, "登录页");
+    }
+    await assertHoverStable("#view-login .login-card", "登录页");
+    await assertHoverStable("#view-login .login-card .btn", "登录页");
+    return "登录卡/登录按钮/主题钮平实(backdrop-filter=none、无渐变/光斑),hover transform 与 box-shadow 不变";
+  });
   await check("1.7", "冷加载登录页:视图过渡收场后焦点落在用户名输入框", async () => {
     await waitFor(`__smoke.vtInFlight() === 0`, "登录页视图过渡收场");
     const active = await evaluate("document.activeElement && document.activeElement.id");
@@ -806,10 +1135,11 @@ async function journey1() {
     expectEq(st.outlineWidth, "2px", "#login-pass 的 outline-width");
     return `#login-user → Tab → #login-pass;outline ${st.outlineWidth} ${st.outlineStyle} ${st.outlineColor}`;
   });
-  /* 登录页补齐全主题 × 三档宽度截图:dark / 1024 / 390 均纳入验收 */
+  /* 登录页补齐全主题 × 三档宽度截图:dark / 1024 / 390 均纳入验收(1.6 已拍 login-light-1440,这里跳过防重名) */
   for (const vp of VIEWPORTS) {
     await setViewport(vp);
     for (const theme of THEMES) {
+      if (vp.width === 1440 && theme === "light") continue;   // login-light-1440 由 1.6 产出(未受 1.8 聚焦态影响)
       await check(`1.9.${vp.width}.${theme}`, `${vp.width}px · ${THEME_CN[theme]} · 登录页截图`, async () => {
         await evaluate(`applyTheme(${q(theme)})`);
         await waitFor(`__smoke.theme() === ${q(theme)}`, `主题变为 ${theme}`);
@@ -819,6 +1149,18 @@ async function journey1() {
       });
     }
   }
+  await check("1.10", "登录页六张截图齐全:亮暗 × 1440/1024/390 且文件存在", async () => {
+    const expected = [];
+    for (const vp of VIEWPORTS) for (const theme of THEMES) expected.push(`login-${theme}-${vp.width}.png`);
+    const missing = expected.filter(name => !fs.existsSync(path.join(outDir, name)));
+    if (missing.length) throw new Error(`缺少登录页截图文件:${missing.join(", ")}`);
+    const loginShots = shots.filter(s => expected.includes(s.file)).map(s => s.file);
+    const unique = [...new Set(loginShots)];
+    if (unique.length !== 6 || loginShots.length !== 6) {
+      throw new Error(`登录截图应为 6 条且互不重名,实际 ${loginShots.length} 条/${unique.length} 个文件:${loginShots.join(", ")}`);
+    }
+    return `6 张登录页截图齐全且存在:${expected.join(", ")}`;
+  });
   await setViewport(VIEWPORTS[0]);
   await evaluate('applyTheme("light")');
   await waitFor(`__smoke.theme() === "light"`, "登录页截图后还原亮色与 1440 视口");
@@ -838,6 +1180,20 @@ async function journey2() {
     expectEq(body.username, USER, "登录响应里的 username");
     await waitFor(`${shown("#view-welcome")} && ${hidden("#view-login")}`, "登录后欢迎页可见");
     return "POST /api/auth/login → 200,欢迎页可见";
+  });
+  await check("2.1b", "390px 欢迎页 .btn-hero 热区 ≥ 44px(登录后临时切 390 测完还原)", async () => {
+    try {
+      await setViewport(VIEWPORTS[2]);
+      await waitFor(`${shown("#view-welcome")} && ${shown("#view-welcome .btn-hero")}`, "390 欢迎页按钮可见");
+      await settle();
+      const r = await evaluate(`__smoke.touchScan([".btn-hero", ".hero-nav .theme-btn"])`);
+      if (!r.count) throw new Error("390 欢迎页没有扫描到可见 .btn-hero");
+      if (r.violations.length) throw new Error(`390 欢迎页触控热区不足 44px:${JSON.stringify(r.violations)}`);
+      return `扫描 ${r.count} 个元素(${r.samples.join(", ")}),均 ≥ 44px`;
+    } finally {
+      await setViewport(VIEWPORTS[0]);
+      await waitFor(`innerWidth === 1440 && ${shown("#view-welcome")}`, "欢迎页视口还原 1440");
+    }
   });
   await step("2.2", "进入看板:应用壳可见,会话有效", async () => {
     const notBefore = Date.now() / 1000 - 0.05;
@@ -884,7 +1240,9 @@ async function journey3() {
     await check(`3.${2 * n - 1}`, `切到「${spec.title}」:主内容渲染`, async () => {
       await gotoTab(tab);
       await waitFor(`__smoke.count("#tab-${tab} .skeleton") === 0`, `「${spec.title}」离开骨架屏`);
-      return `${spec.content} 可见,顶栏标题「${spec.title}」`;
+      if (tab === "cases") await waitCaseFormSettled();
+      const c = await tabConclusion(tab, `3.${2 * n - 1} 「${spec.title}」(零报告降级)`, ZERO_REPORT_EXPECT[tab]);
+      return `${spec.content} 可见,顶栏标题「${spec.title}」;结论「${c.main.slice(0, 44)}…」+ 主操作首屏可见`;
     });
     await check(`3.${2 * n}`, `切到「${spec.title}」:当前导航项高亮`, async () => {
       const active = await evaluate(`[...document.querySelectorAll(".nav-item[data-tab].active")].map(b => b.dataset.tab)`);
@@ -897,8 +1255,53 @@ async function journey3() {
     await waitFor(`${shown("#cmp-empty-go")}`, "对比页空态按钮「去评测看板发起评测」可见");
     await click("#cmp-empty-go", "「去评测看板发起评测」按钮");
     await waitFor(`${activeTab("dashboard")} && ${shown("#tab-dashboard .kpis .kpi")}`, "切到评测看板并渲染 KPI");
+    await tabConclusion("dashboard", "3.10b 空态按钮切回看板(零报告)", ZERO_REPORT_EXPECT.dashboard);
     await gotoTab("settings");   // 复位:3.13/3.14 离开前页签仍是设置
     return "空态按钮 → 评测看板 KPI 可见;已复位到设置";
+  });
+  await check("3.10c", "设置页正常态(页面内 fetch 侧桩)与还原真实 403:文案/唯一主操作/无第二主按钮", async () => {
+    await waitFor(`${shown("#tab-settings .card h3")} && __smoke.text("#page-conclusion .concl-text")`, "设置页(真实 403)就绪");
+    const stub = JSON.stringify(SETTINGS_STUB);
+    await evaluate(`(() => {
+      window.__origFetch = window.fetch;
+      window.fetch = (...args) => {
+        if (String(args[0]) === "/api/settings") {
+          return Promise.resolve(new Response(${q(stub)}, { status: 200, headers: { "Content-Type": "application/json" } }));
+        }
+        return window.__origFetch.apply(window, args);
+      };
+    })()`);
+    let normalSummary = "";
+    try {
+      await evaluate("renderSettings()");
+      await waitFor(`__smoke.count("#tab-settings .st-item") === 2 && /配置就绪态/.test(__smoke.text("#page-conclusion .concl-text") || "")`,
+        "侧桩快照渲染出设置正常态");
+      const c = await tabConclusion("settings", "3.10c 设置页正常态(侧桩)", { must: [/配置就绪态/, /1\/2 项显式配置/] });
+      const normal = await evaluate(`({
+        summary: __smoke.text("#st-summary"),
+        items: __smoke.count("#tab-settings .st-item"),
+        saveSecondary: [...document.querySelectorAll("#tab-settings .st-edit .btn")].every(b => b.classList.contains("secondary")),
+        envText: __smoke.text("#st-summary"),
+        small: __smoke.text("#page-conclusion .concl-text small"),
+      })`);
+      if (normal.items !== 2) throw new Error(`侧桩快照应渲染 2 个配置项,实际 ${normal.items}`);
+      if (!normal.saveSecondary) throw new Error("设置项「保存」按钮应全部降级为 secondary");
+      if (!/已显式配置/.test(normal.summary || "")) throw new Error(`设置摘要缺少配置就绪态文案:${JSON.stringify(normal.summary)}`);
+      if (!/基线/.test(normal.small || "")) throw new Error(`设置结论附注缺基线上下文:${JSON.stringify(normal.small)}`);
+      normalSummary = `正常态:${c.main.slice(0, 36)}…(2 项、保存钮 secondary)`;
+    } finally {
+      await evaluate(`(() => {
+        if (window.__origFetch) { window.fetch = window.__origFetch; delete window.__origFetch; }
+      })()`);
+      await evaluate("renderSettings()");
+    }
+    await waitFor(`__smoke.count("#tab-settings .st-guide") >= 1 && /配置读取受限/.test(__smoke.text("#page-conclusion .concl-text") || "")`,
+      "还原真实 fetch 后设置页回到 403 降级态");
+    await tabConclusion("settings", "3.10c 设置页真实 403 还原", { must: [/配置读取受限/] });
+    const denied = await evaluate(`({ items: __smoke.count("#tab-settings .st-item"), guide: __smoke.text("#tab-settings .st-guide") })`);
+    if (denied.items !== 0) throw new Error(`真实 403 态不应渲染配置项表单,实际 ${denied.items} 项`);
+    if (!/SETTINGS_ENABLED=1/.test(denied.guide || "")) throw new Error("真实 403 态缺少放开指引");
+    return `${normalSummary};还原真实 fetch 后 403 降级态与指引可见(未设 SETTINGS_ENABLED)`;
   });
   await check("3.11", "切换全部视图:全程无控制台错误与未捕获异常", async () => {
     expectNoProblems("console", s, "切换视图");
@@ -1039,13 +1442,47 @@ async function journey4() {
     await waitFor(`${shown("#c-ref button[onclick^='adoptRef']")}`, "沉淀表单的参考判定区出现");
     await click("#c-ref button[onclick^='adoptRef']", "「沿用该判定」按钮");
     await waitFor(`document.querySelector("#toast").classList.contains("show") && ${shown("#toast")}`, "toast 可见");
+    await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
+    const t = await evaluate("__smoke.toastCheck()");
+    if (t.role !== "status" || t.ariaLive !== "polite") {
+      throw new Error(`toast 缺读屏播报属性:role=${JSON.stringify(t.role)},aria-live=${JSON.stringify(t.ariaLive)}`);
+    }
+    if (t.backdropFilter && t.backdropFilter !== "none") throw new Error(`toast 仍有 backdrop-filter:${t.backdropFilter}`);
+    if (/gradient/i.test(t.backgroundImage)) throw new Error(`toast 背景仍含渐变:${t.backgroundImage}`);
+    if (t.overlaps.length) throw new Error(`toast 遮挡可见表单控件:${t.overlaps.join(", ")}`);
     const text = await evaluate("__smoke.text(\"#toast\")");
     if (!/^已沿用参考判定/.test(text ?? "")) throw new Error(`toast 文案与触发操作不符:${JSON.stringify(text)}`);
-    return `#toast 带 show 且可见:「${text}」`;
+    return `#toast 带 show 且可见:「${text}」;role=status/aria-live=polite、无 backdrop-filter、不遮挡可见表单`;
   });
   await check("4.11", "toast 到时自动消失", async () => {
     await waitFor(hidden("#toast"), "toast 消失", 8000);
     return "toast 已淡出并摘掉 show";
+  });
+  await check("4.12", "toast 遮挡救援:先制造与输入框/#baseline-pick 真实相交,显示后滚到视口中部不再遮挡", async () => {
+    // 1440/1024 的 Case 表单较短,靠下输入框也在 toast 区上方;临时切 390(表单纵向够长、窗口滚动)做两次真实相交
+    try {
+      await setViewport(VIEWPORTS[2]);
+      await waitFor(`innerWidth === 390 && ${shown("#c-notes")}`, "390 下 Case 表单备注输入框可见");
+      await waitCaseFormSettled();
+      await settle();
+      const first = await rescueScenario("#c-notes", { focus: true, focusId: "c-notes", label: "Case 表单 #c-notes(聚焦探针)" });
+      await gotoTab("dashboard");
+      await waitFor(`${shown("#baseline-pick")} && __smoke.count("#tab-dashboard .kpis .kpi") >= 4`, "看板 #baseline-pick 就绪");
+      await settle();
+      const second = await rescueScenario("#baseline-pick", { focus: false, label: "#baseline-pick(无聚焦回落)" });
+      return `${first};${second}`;
+    } finally {
+      await evaluate(`(() => {
+        hideToast();
+        const sc = document.querySelector("#scroll-area");
+        if (sc) sc.scrollTop = 0;
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        if (window.scrollTo) window.scrollTo(0, 0);
+      })()`);
+      await waitFor(hidden("#toast"), "救援测试 toast 已隐藏");
+      await setViewport(VIEWPORTS[0]);
+      await waitFor("innerWidth === 1440", "救援测试后还原 1440 视口");
+    }
   });
 }
 
@@ -1125,35 +1562,47 @@ async function journey5() {
     })()`, `「${run.version}」版本卡片显示得分`);
     const kpi = `(() => { const k = [...document.querySelectorAll("#tab-dashboard .kpis .kpi")].find(x => x.querySelector(".k-label").textContent.trim() === "评测报告"); return k ? k.querySelector(".k-value").textContent.trim() : null; })()`;
     await waitFor(`${kpi} === ${q(String(reportsBefore + 1))}`, "KPI「评测报告」计数到位");
-    return `「${run.version}」卡片已显示得分;KPI 评测报告 = ${reportsBefore + 1}`;
+    const c = await tabConclusion("dashboard", "5.5 评测完成后看板(仅 1 份报告/无 evolution)", ONE_REPORT_EXPECT.dashboard);
+    return `「${run.version}」卡片已显示得分;KPI 评测报告 = ${reportsBefore + 1};结论「${c.main.slice(0, 40)}…」`;
   });
 }
 
 async function journey6() {
-  let created = null, casesBefore = 0;
+  let created = null, casesBefore = 0, healthBefore = null;
   await step("6.1", "沉淀表单:填写并提交新 case", async () => {
     await gotoTab("cases");
     await waitFor(`${shown("#c-title")} && __smoke.count("#c-segment option") >= 1`, "沉淀表单与路段选项就绪");
+    await waitCaseFormSettled();
     casesBefore = await evaluate("__smoke.count(\"#tp-items .tp-item\")");
+    healthBefore = parseHealth(await evaluate("__smoke.text(\"#health-text\")"));
     await type("#c-title", CASE_TITLE, "「标题」输入框");
     await type("#c-label", CASE_LABEL, "「失败标签」输入框");
     await type("#c-notes", CASE_NOTES, "「备注」输入框");
     const actionState = await evaluate(`(() => {
       const tpBtn = document.querySelector("#tp-head-slot .btn");
+      const submit = document.querySelector("#tab-cases #case-submit");
       const hasSecondary = el => !!el && String(el.className || "").split(" ").includes("secondary");
-      const primary = [...document.querySelectorAll("#tab-cases .btn:not(.secondary)")]
+      const primary = [...document.querySelectorAll("#tab-cases .btn:not(.secondary):not(.danger)")]
         .filter(el => __smoke.shownEl(el));
+      const concl = document.querySelector("#page-conclusion .concl-action");
       return {
         tpClass: tpBtn ? String(tpBtn.className || "") : null, tpSecondary: hasSecondary(tpBtn),
+        submitClass: submit ? String(submit.className || "") : null, submitSecondary: hasSecondary(submit),
         primary: primary.map(el => (el.textContent || "").trim()),
+        conclShown: !!concl && __smoke.shownEl(concl),
+        conclText: concl ? concl.textContent.trim() : null,
       };
     })()`);
     if (!actionState.tpSecondary) {
       throw new Error(`任务区「+ 沉淀」应为次按钮(#tp-head-slot .btn 的 className 含 secondary),实际 ${JSON.stringify(actionState.tpClass)}`);
     }
-    if (actionState.primary.length !== 1 || !actionState.primary[0].includes("沉淀为 replaycase 并加入评测集")) {
-      throw new Error(`#tab-cases 内可见的 .btn:not(.secondary) 应恰为提交按钮一个,实际 ${JSON.stringify(actionState.primary)}`);
+    if (!actionState.submitSecondary) {
+      throw new Error(`「沉淀为 replaycase 并加入评测集」提交按钮应为次按钮,实际 ${JSON.stringify(actionState.submitClass)}`);
     }
+    if (actionState.primary.length !== 0) {
+      throw new Error(`#tab-cases 内不应再出现可见主按钮(全部降级 secondary),实际 ${JSON.stringify(actionState.primary)}`);
+    }
+    if (!actionState.conclShown) throw new Error("Case 页结论条主操作 .concl-action 不可见");
     const notBefore = Date.now() / 1000 - 0.05;
     await click("#tab-cases button[onclick^='createCase']", "「沉淀为 replaycase 并加入评测集」按钮");
     const r = await waitResponse("/api/cases", "POST", notBefore);
@@ -1161,11 +1610,14 @@ async function journey6() {
     if (r.failure || r.status !== 200) throw new Error(`POST /api/cases → ${r.failure ?? r.status};表单错误提示:${err || "(无)"}`);
     const body = await responseBody(r);
     created = body.case;
-    return `POST /api/cases → 200,新 case ${created.case_id}${body.added_to_evalset ? "(已加入评测集)" : ""}`;
+    return `POST /api/cases → 200,新 case ${created.case_id}${body.added_to_evalset ? "(已加入评测集)" : ""};任务区/提交钮均 secondary,结论主操作「${actionState.conclText}」唯一`;
   });
   await check("6.2", "列表中看到新建的 case", async () => {
     await waitFor(`[...document.querySelectorAll("#tp-items .tp-item")].some(el => (el.querySelector(".ti-id") || {}).textContent?.trim() === ${q(created.case_id)} && __smoke.shown(el))`,
       `Case 列表里出现 ${created.case_id}`);
+    if (healthBefore !== null) {
+      await waitFor(`__smoke.text("#health-text") === ${q(`服务在线 · ${healthBefore + 1} cases`)}`, "创建后健康计数 +1");
+    }
     const row = await evaluate(`(() => {
       const el = [...document.querySelectorAll("#tp-items .tp-item")].find(x => (x.querySelector(".ti-id") || {}).textContent?.trim() === ${q(created.case_id)});
       return { n: __smoke.count("#tp-items .tp-item"), title: el.querySelector(".ti-title").textContent.trim() };
@@ -1173,6 +1625,69 @@ async function journey6() {
     expectEq(row.title, CASE_TITLE, "列表行的标题");
     expectEq(row.n, casesBefore + 1, "Case 列表条数");
     return `「${row.title}」(${created.case_id}) 出现在 Case 库,共 ${row.n} 条`;
+  });
+  await check("6.2b", "Case 列表期望判定:rc-0001/rc-0003/rc-0004 展示期望且不展示容差 tol", async () => {
+    const rows = await evaluate(`(() => {
+      const list = [...document.querySelectorAll("#tp-items .tp-item")];
+      const get = id => list.find(r => ((r.querySelector(".ti-id") || {}).textContent || "").trim() === id);
+      const out = {};
+      for (const id of ["rc-0001", "rc-0003", "rc-0004"]) {
+        const row = get(id);
+        if (!row) { out[id] = { error: "未找到行" }; continue; }
+        const judge = row.querySelector(".ti-judge");
+        const metric = row.querySelector(".ti-metric");
+        const lv = row.querySelector(".ti-judge .lv");
+        out[id] = {
+          judgeShown: !!judge && __smoke.shownEl(judge),
+          judgeText: judge ? judge.textContent.replace(/\\s+/g, " ").trim() : null,
+          metric: metric ? metric.textContent.trim() : null,
+          lv: lv ? lv.textContent.trim() : null,
+          rowText: row.textContent.replace(/\\s+/g, " ").trim(),
+        };
+      }
+      return out;
+    })()`);
+    for (const [id, row] of Object.entries(rows)) {
+      if (row.error) throw new Error(`Case 列表缺少种子用例 ${id}:${row.error}`);
+      if (!row.judgeShown) throw new Error(`${id} 行缺少可见 .ti-judge 期望判定`);
+      if (!/期望判定/.test(row.judgeText || "")) throw new Error(`${id} 的 .ti-judge 缺标签:${JSON.stringify(row.judgeText)}`);
+      if (/(±|容差|\btol\b|0\.01)/i.test(row.rowText)) {
+        throw new Error(`${id} 行仍展示容差/tol:${JSON.stringify(row.rowText.slice(0, 140))}`);
+      }
+    }
+    if (rows["rc-0001"].lv !== "拥堵" || rows["rc-0001"].metric !== "0.91") {
+      throw new Error(`rc-0001 应同时展示等级「拥堵」与指标 0.91:${JSON.stringify(rows["rc-0001"])}`);
+    }
+    if (rows["rc-0003"].lv !== "严重拥堵" || rows["rc-0003"].metric !== null) {
+      throw new Error(`rc-0003 只应有等级「严重拥堵」无 metric 期望:${JSON.stringify(rows["rc-0003"])}`);
+    }
+    if (rows["rc-0004"].metric !== "0.85" || rows["rc-0004"].lv !== null) {
+      throw new Error(`rc-0004 只应有指标期望 0.85 无等级标签:${JSON.stringify(rows["rc-0004"])}`);
+    }
+    return "rc-0001(拥堵+0.91)/rc-0003(严重拥堵)/rc-0004(0.85)判定可见且均未展示 tol";
+  });
+  await check("6.2c", "撤销链路①:沉淀 case 的 toast「撤销」→ DELETE 200,列表与健康计数恢复", async () => {
+    await waitFor(`document.querySelector("#toast").classList.contains("show") && ${shown("#toast .toast-act")}`, "新建 case 的撤销 toast 可见", 5000);
+    await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
+    const t = await evaluate("__smoke.toastCheck()");
+    if (!t.shown || !/撤销/.test(t.actionText)) throw new Error(`新建 case toast 缺撤销按钮:${JSON.stringify(t.actionText)}`);
+    if (t.role !== "status" || t.ariaLive !== "polite") throw new Error("做撤销的 toast 缺 role=status/aria-live=polite");
+    if (t.backdropFilter && t.backdropFilter !== "none") throw new Error(`撤销 toast 仍有 backdrop-filter:${t.backdropFilter}`);
+    if (t.overlaps.length) throw new Error(`撤销 toast 遮挡可见表单控件:${t.overlaps.join(", ")}`);
+    const notBefore = Date.now() / 1000 - 0.05;
+    await click("#toast .toast-act", "toast「撤销」按钮");
+    const del = await waitResponse("/api/cases/" + encodeURIComponent(created.case_id), "DELETE", notBefore, 12000);
+    if (del.failure || del.status !== 200) throw new Error(`DELETE /api/cases/${created.case_id} → ${del.failure ?? del.status}`);
+    await waitFor(`__smoke.count("#tp-items .tp-item") === ${casesBefore} && ![...document.querySelectorAll("#tp-items .ti-id")].some(el => el.textContent.trim() === ${q(created.case_id)})`,
+      "撤销后 Case 列表恢复原条数", 10000);
+    if (healthBefore !== null) {
+      await waitFor(`__smoke.text("#health-text") === ${q(`服务在线 · ${healthBefore} cases`)}`, "撤销后健康计数恢复", 10000);
+    }
+    const after = await evaluate(`({ act: __smoke.count("#toast .toast-act") })`);
+    if (after.act !== 0) throw new Error(`撤销动作执行后 .toast-act 应已移除,实际 ${after.act} 个`);
+    await waitCaseFormSettled();
+    await evaluate("hideToast()");
+    return `DELETE /api/cases/${created.case_id} → 200;列表 ${casesBefore} 条、健康计数恢复`;
   });
   await check("6.3", "Case 页标签筛选:选中胶囊(无 plain)与未选胶囊(带 plain)底色不同", async () => {
     const st = await evaluate(`(() => {
@@ -1187,6 +1702,74 @@ async function journey6() {
     if (st.on === st.off) throw new Error(`选中「${st.onText}」与未选「${st.offText}」底色相同:${st.on}`);
     return `选中「${st.onText}」${st.on} ≠ 未选「${st.offText}」${st.off}`;
   });
+  await check("6.4", "撤销链路②:草稿确认入库的 toast「撤销」→ DELETE case 200,列表/健康计数恢复(草稿仍 confirmed)", async () => {
+    await ensureAi(true);
+    await waitFor(`${shown("#asst-complaint")} && ${shown("#aipanel button[onclick^='llmDraft']")}`, "AI 面板沉淀助手表单可见");
+    await evaluate("hideToast()");
+    const cases0 = await evaluate("__smoke.count(\"#tp-items .tp-item\")");
+    const h0 = parseHealth(await evaluate("__smoke.text(\"#health-text\")"));
+    await type("#asst-complaint", DRAFT_COMPLAINT, "反馈原文");
+    const nbDraft = Date.now() / 1000 - 0.05;
+    await click("#aipanel button[onclick^='llmDraft']", "「生成草稿」按钮");
+    const draftResp = await waitResponse("/api/llm/drafts", "POST", nbDraft, 20000);
+    if (draftResp.failure || draftResp.status !== 200) {
+      throw new Error(`POST /api/llm/drafts → ${draftResp.failure ?? draftResp.status}:${JSON.stringify(await responseBody(draftResp)).slice(0, 200)}`);
+    }
+    const draftId = (await responseBody(draftResp)).draft_id;
+    if (!draftId) throw new Error("POST /api/llm/drafts 响应缺 draft_id");
+    await waitFor(`${shown("#asst-editor .ai-draft")} && ${shown("#asst-editor button[onclick^='llmConfirmDraft']")}`, "草稿编辑器与确认按钮可见");
+    const nbConfirm = Date.now() / 1000 - 0.05;
+    await click("#asst-editor button[onclick^='llmConfirmDraft']", "「确认沉淀为 replaycase」按钮");
+    const confResp = await waitResponse(`/api/llm/drafts/${encodeURIComponent(draftId)}/confirm`, "POST", nbConfirm, 20000);
+    if (confResp.failure || confResp.status !== 200) throw new Error(`POST /api/llm/drafts/${draftId}/confirm → ${confResp.failure ?? confResp.status}`);
+    const cid = ((await responseBody(confResp)).case || {}).case_id;
+    if (!cid) throw new Error("确认草稿响应缺 case.case_id");
+    await waitFor(`document.querySelector("#toast").classList.contains("show") && ${shown("#toast .toast-act")}`, "确认入库的撤销 toast 可见", 5000);
+    await waitFor(`__smoke.count("#tp-items .tp-item") === ${cases0 + 1}`, "确认入库后 Case 列表 +1", 10000);
+    if (h0 !== null) await waitFor(`__smoke.text("#health-text") === ${q(`服务在线 · ${h0 + 1} cases`)}`, "确认入库后健康计数 +1", 10000);
+    const notBefore = Date.now() / 1000 - 0.05;
+    await click("#toast .toast-act", "toast「撤销」按钮");
+    const del = await waitResponse("/api/cases/" + encodeURIComponent(cid), "DELETE", notBefore, 12000);
+    if (del.failure || del.status !== 200) throw new Error(`DELETE /api/cases/${cid} → ${del.failure ?? del.status}`);
+    await waitFor(`__smoke.count("#tp-items .tp-item") === ${cases0}`, "撤销后 Case 列表恢复", 10000);
+    if (h0 !== null) await waitFor(`__smoke.text("#health-text") === ${q(`服务在线 · ${h0} cases`)}`, "撤销后健康计数恢复", 10000);
+    const after = await evaluate(`({ act: __smoke.count("#toast .toast-act"), confirmed: [...document.querySelectorAll("#asst-drafts .ai-run")].some(el => el.textContent.includes("confirmed") && el.textContent.includes(${q(cid)})) })`);
+    if (after.act !== 0) throw new Error(`撤销动作执行后 .toast-act 应已移除,实际 ${after.act} 个`);
+    if (!after.confirmed) throw new Error("确认撤销只删 case,草稿状态应仍为 confirmed(不回滚 draft)");
+    await waitCaseFormSettled();
+    await evaluate("hideToast()");
+    return `确认草稿创建 ${cid} 后撤销:DELETE /api/cases/${cid} → 200,列表 ${cases0} 条、健康计数恢复;草稿保持 confirmed`;
+  });
+  await check("6.5", "撤销链路③:生成草稿的 toast「撤销」→ DELETE draft 200,草稿列表恢复", async () => {
+    await ensureAi(true);
+    await evaluate("hideToast()");
+    const draftRowsBefore = await evaluate("__smoke.count('#asst-drafts .ai-run')");
+    await waitFor(`${shown("#asst-complaint")} && ${shown("#aipanel button[onclick^='llmDraft']")}`, "AI 面板沉淀助手表单可见");
+    await evaluate('document.querySelector("#asst-complaint").value = "";');
+    await type("#asst-complaint", DRAFT_COMPLAINT + "(第二次)", "反馈原文");
+    const nb = Date.now() / 1000 - 0.05;
+    await click("#aipanel button[onclick^='llmDraft']", "「生成草稿」按钮");
+    const draftResp = await waitResponse("/api/llm/drafts", "POST", nb, 20000);
+    if (draftResp.failure || draftResp.status !== 200) throw new Error(`POST /api/llm/drafts → ${draftResp.failure ?? draftResp.status}`);
+    const draftId = (await responseBody(draftResp)).draft_id;
+    if (!draftId) throw new Error("POST /api/llm/drafts 响应缺 draft_id");
+    await waitFor(`document.querySelector("#toast").classList.contains("show") && ${shown("#toast .toast-act")}`, "生成草稿的撤销 toast 可见", 5000);
+    await waitFor(`__smoke.count('#asst-drafts .ai-run') === ${draftRowsBefore + 1}`, "草稿列表 +1", 10000);
+    const t = await evaluate("__smoke.toastCheck()");
+    if (t.overlaps.length) throw new Error(`草稿撤销 toast 遮挡可见表单控件:${t.overlaps.join(", ")}`);
+    const notBefore = Date.now() / 1000 - 0.05;
+    await click("#toast .toast-act", "toast「撤销」按钮");
+    const del = await waitResponse(`/api/llm/drafts/${encodeURIComponent(draftId)}`, "DELETE", notBefore, 12000);
+    if (del.failure || del.status !== 200) throw new Error(`DELETE /api/llm/drafts/${draftId} → ${del.failure ?? del.status}`);
+    await waitFor(`__smoke.count('#asst-drafts .ai-run') === ${draftRowsBefore}`, "撤销后草稿列表恢复", 10000);
+    const after = await evaluate(`({ act: __smoke.count("#toast .toast-act"), editor: __smoke.count("#asst-editor .ai-draft") })`);
+    if (after.act !== 0) throw new Error(`撤销动作执行后 .toast-act 应已移除,实际 ${after.act} 个`);
+    if (after.editor !== 0) throw new Error("撤销草稿后编辑器应清空");
+    await waitCaseFormSettled();
+    await evaluate("hideToast()");
+    await ensureAi(false);
+    return `DELETE /api/llm/drafts/${draftId} → 200;草稿列表恢复 ${draftRowsBefore} 条,编辑器清空`;
+  });
 }
 
 async function journey7() {
@@ -1199,6 +1782,213 @@ async function journey7() {
     await waitFor(`document.documentElement.style.getPropertyValue("--pane-side") === ""`, "侧栏不再有记住的宽度(回到默认)", 6000);
     return "侧栏宽度回到默认值";
   });
+  await check("7.loop.model", "四站闭环状态机(合成数据,不调 /api/evolve):按评测集过滤、四态灯、回归红、未开始灰、全 done 无 aria-current", async () => {
+    const r = await evaluate(`(() => {
+      const reportA = { report_id: "ra", evalset_id: "setA", version: "v1", accuracy: 0.8, timestamp: "20261216100000" };
+      const reportB = { report_id: "rb", evalset_id: "setB", version: "v1", accuracy: 0.5, timestamp: "20261215100000" };
+      const evoGood = { evolution_id: "e1", evalset_id: "setA", timestamp: "20261216100000",
+        baseline: { version: "v0", accuracy: 0.5 }, best: { version: "v1", accuracy: 0.8 },
+        rounds: [{ round: 1, version: "v1", accuracy: 0.8, regressed: [], newly_passed: ["x"] }], total_cases: 5, stop_reason: "全部通过" };
+      const evoReg = { ...evoGood, evolution_id: "e2", best: { version: "v1", accuracy: 0.9 },
+        rounds: [{ round: 1, version: "v1", accuracy: 0.9, regressed: ["rc-0001"], newly_passed: [] }] };
+      const evoFlat = { ...evoGood, evolution_id: "e3", baseline: { version: "v0", accuracy: 0.5 }, best: { version: "v1", accuracy: 0.5 },
+        rounds: [{ round: 1, version: "v1", accuracy: 0.5, regressed: [], newly_passed: [] }] };
+      const evoBroken = { evolution_id: "e4", evalset_id: "setA", baseline: { version: "v0", accuracy: 0.5 }, best: { version: "v1" }, rounds: null };
+      const mk = (reports, evolutions, caseCount = 10, evalset = { evalset_id: "setA", case_count: 5 }) =>
+        loopStationsModel({ caseCount, evalset, evolutions, reports });
+      const shape = s => ({ states: s.map(x => x.state), lamps: s.map(x => x.lamp),
+        current: s.map(x => !!x.current), labels: s.map(x => x.ariaLabel), subs: s.map(x => x.sub) });
+      const filtered = {
+        reports: sameEvalsetReports([reportB, reportA], "setA").map(r => r.report_id),
+        evolutions: sameEvalsetEvolutions([{ ...evoGood, evolution_id: "b", evalset_id: "setB" }, evoGood], "setA").map(e => e.evolution_id),
+      };
+      return {
+        filtered,
+        allDone: shape(mk([reportA], [evoGood])),
+        regressed: shape(mk([], [evoReg])),
+        flat: shape(mk([], [evoFlat])),
+        empty: shape(mk([], [], 0, null)),
+        started: shape(mk([], [], 10, { evalset_id: "setA", case_count: 5 })),
+        broken: shape(mk([reportA], [evoBroken])),
+      };
+    })()`);
+    expectEq(r.filtered.reports, ["ra"], "同评测集报告过滤");
+    expectEq(r.filtered.evolutions, ["e1"], "同评测集 evolution 过滤");
+    expectEq(r.allDone.states, ["done", "done", "done", "done"], "全 done 状态");
+    expectEq(r.allDone.lamps, ["g", "g", "g", "g"], "全 done 灯色");
+    if (r.allDone.current.some(Boolean)) throw new Error(`全 done 不应有 current/aria-current:${JSON.stringify(r.allDone.current)}`);
+    expectEq(r.regressed.lamps.slice(0, 3), ["g", "g", "r"], "有回归:验证站红");
+    if (r.regressed.states[2] !== "blocked" || !/回归/.test(r.regressed.subs[2] || "")) {
+      throw new Error(`有回归时应为 blocked 且副标题注明回归:${JSON.stringify(r.regressed)}`);
+    }
+    if (r.regressed.current.some(Boolean)) throw new Error("blocked 后不应提升 current");
+    expectEq(r.flat.lamps.slice(0, 3), ["g", "g", "r"], "无提升(Δ≤0):验证站红");
+    expectEq(r.empty.lamps, ["a", "off", "off", "off"], "空库:首站进行中,其余未开始灰");
+    expectEq(r.started.states, ["done", "done", "current", "todo"], "有 case+评测集:验证进行中,归档未开始");
+    expectEq(r.started.lamps, ["g", "g", "a", "off"], "有 case+评测集灯色");
+    if (r.broken.states[2] !== "current") throw new Error(`缺字段 evolution 应降级(不抛错):${JSON.stringify(r.broken)}`);
+    for (const key of ["allDone", "empty", "started", "regressed"]) {
+      for (const label of r[key].labels) {
+        if (!/^.+ · (已完成|需复核|进行中|未开始)$/.test(label || "")) throw new Error(`aria-label 格式异常:${label}`);
+      }
+    }
+    return `过滤 reports=${r.filtered.reports.join("/")} evolutions=${r.filtered.evolutions.join("/")};全 done 无 current;回归红/空灰;缺字段降级`;
+  });
+  await check("7.motion.instant", "动效纪律:导航/筛选 0ms 即时、切页无动画、回放直出终值(合成数据不调 /api/evolve)", async () => {
+    await gotoTab("dashboard");
+    await waitFor(`${shown("#tab-dashboard .kpis .kpi")}`, "看板渲染完成");
+    await settle();
+    const navDur = await evaluate(`__smoke.transitions([".nav-item"])`);
+    if (!navDur.length || navDur.some(s => s.max > 0.0001)) throw new Error(`导航项仍有过渡时长:${JSON.stringify(navDur)}`);
+    const immediate = await evaluate(`(() => {
+      const btn = document.querySelector('.nav-item[data-tab="cases"]');
+      btn.click();
+      const sec = document.querySelector("#tab-cases");
+      return { active: sec.classList.contains("active"),
+        oldActive: document.querySelector("#tab-dashboard").classList.contains("active"),
+        nav: document.querySelector(".nav-item[data-tab].active")?.dataset.tab || null,
+        title: document.querySelector("#page-title").textContent,
+        anim: getComputedStyle(sec).animationName };
+    })()`);
+    if (!immediate.active || immediate.oldActive || immediate.nav !== "cases" || immediate.title !== TABS.cases.title) {
+      throw new Error(`导航点击后未同步生效:${JSON.stringify(immediate)}`);
+    }
+    if (immediate.anim !== "none") throw new Error(`切页仍带动画:${immediate.anim}`);
+    await waitFor(`${activeTab("cases")} && ${shown(TABS.cases.content)} && __smoke.count("#tab-cases .skeleton") === 0`, "Case 页渲染完成");
+    await waitCaseFormSettled();
+    const filter = await evaluate(`(() => {
+      const dur = __smoke.transitions([".chip2.click"]);
+      const chips = [...document.querySelectorAll("#taskpanel .tp-tools .chip2.click")];
+      const target = chips.find(c => c.textContent.trim() !== "全部") || chips[0];
+      if (!target) return { error: "没有筛选胶囊" };
+      const before = target.textContent.trim();
+      target.click();
+      const chips2 = [...document.querySelectorAll("#taskpanel .tp-tools .chip2.click")];
+      const sel = chips2.find(c => !c.classList.contains("plain"));
+      const labels = [...document.querySelectorAll("#tp-items .ti-label")].map(e => e.textContent.trim());
+      const back = chips2.find(c => c.textContent.trim() === "全部");
+      if (back) back.click();
+      return { dur, before, selected: sel ? sel.textContent.trim() : null,
+        labelsOk: labels.every(l => l === before), n: labels.length };
+    })()`);
+    if (filter.error) throw new Error(filter.error);
+    if (!filter.dur.length || filter.dur.some(s => s.max > 0.0001)) throw new Error(`筛选胶囊仍有过渡时长:${JSON.stringify(filter.dur)}`);
+    if (filter.before === "全部") throw new Error("缺少非「全部」标签胶囊可验证筛选即时性");
+    if (filter.selected !== filter.before || !filter.labelsOk) throw new Error(`筛选点击后未同步更新:${JSON.stringify(filter)}`);
+    const replay = await evaluate(`(() => {
+      const prevSteps = replaySteps, prevEvo = replayEvo;
+      const dom = { score: document.querySelector("#rp-score"), bar: document.querySelector("#rp-bar"),
+        step: document.querySelector("#rp-step"), chips: document.querySelector("#rp-chips"), meta: document.querySelector("#rp-meta") };
+      try {
+        replaySteps = [
+          { version: "v0", accuracy: 0.5, passed: 5, total: 10, label: "基线" },
+          { version: "v1", accuracy: 0.7, passed: 7, total: 10, label: "第 1 轮 · 优化", changes: ["只改阈值"], newly: 2, regressed: 0 },
+          { version: "v2", accuracy: 0.6, passed: 6, total: 10, label: "第 2 轮 · 回退", changes: ["误改"], newly: 1, regressed: 2 },
+        ];
+        replayEvo = { baseline: { version: "v0", accuracy: 0.5 }, best: { version: "v1", accuracy: 0.7 },
+          total_cases: 10, stop_reason: "测试" };
+        replayShowStep(0);
+        const step0 = { score: dom.score.textContent, meta: dom.meta.textContent, bar: dom.bar.style.width };
+        replayShowStep(1);
+        const step1 = { score: dom.score.textContent, bar: dom.bar.style.width };
+        replayShowStep(2);
+        replayFinish();
+        return { countFn: typeof replayCountTo, step0, step1,
+          final: { score: dom.score.textContent, bar: dom.bar.style.width,
+            step: dom.step.textContent.replace(/\\s+/g, " ").trim() } };
+      } finally {
+        replaySteps = prevSteps; replayEvo = prevEvo;
+        dom.score.textContent = "0%"; dom.bar.style.width = "0%";
+        dom.step.innerHTML = ""; dom.chips.innerHTML = ""; dom.meta.textContent = "";
+      }
+    })()`);
+    if (replay.countFn !== "undefined") throw new Error(`数字滚动 replayCountTo 仍存在:${replay.countFn}`);
+    if (replay.step0.score !== "50.0%" || replay.step1.score !== "70.0%") {
+      throw new Error(`回放单步未直接写终值:${JSON.stringify(replay.step0)} / ${JSON.stringify(replay.step1)}`);
+    }
+    if (replay.final.score !== "60.0%" || Math.abs(parseFloat(replay.final.bar) - 60) > 0.01) {
+      throw new Error(`回放终态应取最后一步 v2 60.0%(不是 best 70.0%):${JSON.stringify(replay.final)}`);
+    }
+    if (!/回放结束/.test(replay.final.step) || !/v2/.test(replay.final.step)) {
+      throw new Error(`回放终态旁白未指向最后一步:${JSON.stringify(replay.final.step)}`);
+    }
+    return `导航 ${navDur[0].raw}/筛选 ${filter.dur[0].raw};切页 animation=${immediate.anim};回放直出 60.0%(末步非 best)`;
+  });
+  await check("7.visual.flat", "视觉基线:看板卡/按钮/顶栏/结论无毛玻璃、渐变文字与 ::before 光斑,hover 无位移或阴影变化", async () => {
+    await gotoTab("dashboard");
+    await waitFor(`${shown("#tab-dashboard .kpis .kpi")} && ${shown("#page-conclusion .concl-action")}`, "看板渲染完成");
+    await settle();
+    for (const sel of ["#tab-dashboard .card", "#page-conclusion .concl-action", ".topbar", "#page-conclusion .concl-text"]) {
+      await assertFlatStyle(sel, "看板");
+    }
+    await assertHoverStable("#tab-dashboard .card", "看板");
+    await assertHoverStable("#tab-dashboard .btn", "看板");
+    await assertHoverStable(".topbar", "看板");
+    return "看板卡/按钮/顶栏/结论:backdrop-filter=none、无渐变文字/伪元素光斑,hover transform/box-shadow 不变";
+  });
+  await check("7.keyboard", "键盘可达:闭环站/Case 行/筛选胶囊可用 Tab 聚焦 + Enter 触发", async () => {
+    await waitFor(`${shown("#tab-dashboard .loop .station.click")}`, "闭环可点站可见");
+    const preStation = await evaluate(`(() => {
+      const cards = [...document.querySelectorAll("#tab-dashboard .entry-card")];
+      const c = cards[cards.length - 1];
+      if (!c) return { error: "没有入口磁贴作为 Tab 起点" };
+      c.focus();
+      return { active: document.activeElement === c };
+    })()`);
+    if (preStation.error) throw new Error(preStation.error);
+    await keyTap("Tab", "Tab", 9);
+    await waitFor(`document.activeElement && document.activeElement.classList.contains("station") && document.activeElement.classList.contains("click")`,
+      "Tab 后焦点落在第一站闭环站", 3000);
+    const station = await evaluate(`(() => {
+      const el = document.activeElement;
+      return { tag: el.tagName, tabIndex: el.tabIndex, active: true, label: el.getAttribute("aria-label") };
+    })()`);
+    if (station.tag !== "BUTTON" || station.tabIndex < 0) {
+      throw new Error(`闭环站不可键盘聚焦:${JSON.stringify(station)}`);
+    }
+    await keyTap("Enter", "Enter", 13, "\r");
+    await waitFor(`${activeTab("cases")} && ${shown(TABS.cases.content)} && __smoke.count("#tab-cases .skeleton") === 0`, "闭环站 Enter 切到 Case 管理");
+    await waitCaseFormSettled();
+    await evaluate('document.querySelector("#case-search").focus()');
+    await keyTap("Tab", "Tab", 9);
+    await waitFor(`document.activeElement && document.activeElement.classList.contains("ti-row")`, "Tab 后焦点落在 Case 行按钮", 3000);
+    const rowInfo = await evaluate(`(() => {
+      const el = document.activeElement;
+      return { tag: el.tagName, tabIndex: el.tabIndex, active: true,
+        id: (el.querySelector(".ti-id") || {}).textContent.trim(),
+        title: (el.querySelector(".ti-title") || {}).textContent.trim() };
+    })()`);
+    if (rowInfo.tag !== "BUTTON" || rowInfo.tabIndex < 0) {
+      throw new Error(`Case 行不可键盘聚焦:${JSON.stringify(rowInfo)}`);
+    }
+    await keyTap("Enter", "Enter", 13, "\r");
+    await waitFor(`[...document.querySelectorAll("#tab-cases .card.is-archived h3")].some(h => h.textContent.includes(${q(rowInfo.title)}))`,
+      "Case 行 Enter 打开详情");
+    await evaluate("caseWsNew()");
+    await waitFor(`${shown("#c-title")}`, "Case 表单恢复");
+    await evaluate('document.querySelector("#tp-head-slot .icon-btn").focus()');
+    await keyTap("Tab", "Tab", 9);
+    await keyTap("Tab", "Tab", 9);
+    await waitFor(`document.activeElement && document.activeElement.classList.contains("chip2") && document.activeElement.classList.contains("click")
+      && document.activeElement.textContent.trim() !== "全部"`, "Tab 后焦点落在非「全部」筛选胶囊", 3000);
+    const chipInfo = await evaluate(`(() => {
+      const el = document.activeElement;
+      return { tag: el.tagName, tabIndex: el.tabIndex, active: true, text: el.textContent.trim() };
+    })()`);
+    if (chipInfo.tag !== "BUTTON" || chipInfo.tabIndex < 0) {
+      throw new Error(`筛选胶囊不可键盘聚焦:${JSON.stringify(chipInfo)}`);
+    }
+    await keyTap("Enter", "Enter", 13, "\r");
+    await waitFor(`(() => {
+      const sel = [...document.querySelectorAll("#taskpanel .tp-tools .chip2.click")].find(c => !c.classList.contains("plain"));
+      const labels = [...document.querySelectorAll("#tp-items .ti-label")].map(e => e.textContent.trim());
+      return !!sel && sel.textContent.trim() === ${q(chipInfo.text)} && labels.every(l => l === ${q(chipInfo.text)});
+    })()`, "筛选胶囊 Enter 触发即时过滤");
+    await evaluate(`(() => { const b = [...document.querySelectorAll("#taskpanel .tp-tools .chip2.click")].find(c => c.textContent.trim() === "全部"); if (b) b.click(); })()`);
+    await waitCaseFormSettled();
+    await gotoTab("dashboard");
+    return `闭环站「${station.label}」Enter → Case;Case 行 ${rowInfo.id} Enter → 详情;筛选胶囊「${chipInfo.text}」Enter → 即时过滤`;
+  });
   for (const vp of VIEWPORTS) {
     await setViewport(vp);
     await out(`  —— 视口 ${vp.width}×${vp.height} ——\n`);
@@ -1208,6 +1998,22 @@ async function journey7() {
       await waitFor(`__smoke.count(".nav-item[data-tab]") === 5 && ${shownAll(".nav-item[data-tab]")}`, "五个导航项可见");
       return "导航项 5 个,均可见";
     });
+    if (vp.width === 1024) {
+      await check("7.1024.taskwidth", "1024px:先切 Case 并确保任务区展开,量得列表宽度收窄到 ≤240(不再固定 272)", async () => {
+        await gotoTab("cases");
+        if (await evaluate(`document.querySelector("#app").classList.contains("task-collapsed")`)) {
+          await click(".topbar-panetoggle", "顶栏任务区切换钮");
+        }
+        await waitFor(`!document.querySelector("#app").classList.contains("task-collapsed") && ${shown("#taskpanel")} && __smoke.count("#tp-items .tp-item") >= 1`,
+          "1024 下任务区展开且 Case 列表可见");
+        await waitCaseFormSettled();
+        await settle();
+        const w = await evaluate(`__smoke.width(".taskpanel")`);
+        if (!(w > 0)) throw new Error("1024px 任务区宽度为 0 或不可测量");
+        if (w > 240.5) throw new Error(`1024px 任务区宽度 ${Math.round(w)}px > 240px(Case 列表仍按固定 272 挤占主区)`);
+        return `#taskpanel 宽 ${Math.round(w)}px ≤ 240px`;
+      });
+    }
     if (vp.width === 390) {
       await check("7.390.mobile", "390px:任务区默认收起、外壳压缩,导航文字完整且热区 ≥ 44px", async () => {
         await gotoTab("dashboard");
@@ -1242,6 +2048,56 @@ async function journey7() {
         await gotoTab("settings");   // 复位:后续 390 截图落在收起 + 压缩后的新形态
         return `标题顶 y=${Math.round(st.top)}px ≤ 340;导航 ${st.n} 项文字完整,最低高 ${st.minH}px ≥ 44;任务区展开 → 收起往返成功`;
       });
+      await check("7.390.touch", "390px:任务区展开后逐页签 goto+settle 扫描触控热区 ≥44px(含 .toast-act/.back-top/.row-sel-hit/输入),测完复位", async () => {
+        await gotoTab("cases");
+        if (await evaluate(`document.querySelector("#app").classList.contains("task-collapsed")`)) {
+          await click(".topbar-panetoggle", "顶栏任务区切换钮");
+        }
+        await waitFor(`!document.querySelector("#app").classList.contains("task-collapsed") && ${shown("#taskpanel")}`, "390 任务区展开");
+        await evaluate(`hideToast(); toast("触控扫描", false, { actionLabel: "撤销", duration: 8000 });`);
+        await waitFor(`document.querySelector("#toast").classList.contains("show") && ${shown("#toast .toast-act")}`, "带动作按钮的 toast 可见");
+        // ≤960 外壳纵向滚动在 window:.back-top 默认 opacity:0;window.scrollTo(0,600) 触发 .show 后量,再点它复顶
+        await evaluate("window.scrollTo(0, 600);");
+        await waitFor(`window.scrollY > 420 && document.querySelector("#back-top").classList.contains("show") && ${shown("#back-top")}`,
+          "390 下 window 滚动 >420 后 .back-top.show 可见", 3000);
+        const btScan = await evaluate(`(() => {
+          const el = document.querySelector("#back-top"), r = el.getBoundingClientRect();
+          const scan = __smoke.touchScan([".back-top"]);
+          return { count: scan.count, violations: scan.violations, w: Math.round(r.width), h: Math.round(r.height), y: Math.round(window.scrollY) };
+        })()`);
+        if (btScan.count !== 1 || btScan.violations.length) throw new Error(`390 .back-top 触控热区异常:${JSON.stringify(btScan)}`);
+        if (btScan.w < 43.5 || btScan.h < 43.5) throw new Error(`390 .back-top 尺寸 ${btScan.w}×${btScan.h} < 44×44`);
+        await click("#back-top", "回到顶部按钮");
+        await waitFor(`window.scrollY === 0 && !document.querySelector("#back-top").classList.contains("show")`,
+          "点 #back-top 后 window 实际滚动量复位到 0", 3000);
+        const seen = { ".back-top": btScan.count };
+        const violations = [];
+        const perTab = [];
+        for (const tab of Object.keys(TABS)) {
+          await gotoTab(tab);
+          if (tab === "cases") await waitCaseFormSettled();
+          await settle();
+          const r = await evaluate(`__smoke.touchScan(${q(TOUCH_SELECTORS)})`);
+          perTab.push({ tab, count: r.count });
+          for (const [sel, n] of Object.entries(r.bySelector)) seen[sel] = (seen[sel] || 0) + n;
+          violations.push(...r.violations);
+        }
+        if (violations.length) throw new Error(`390 触控热区不足 44px(${violations.length}):${JSON.stringify(violations.slice(0, 8))}`);
+        for (const sel of [".btn", ".toast-act", ".back-top", ".row-sel-hit", "input:not([type=checkbox])", "select", ".chip2.click", ".nav-item"]) {
+          if (!seen[sel]) throw new Error(`390 扫描未覆盖到可见 ${sel}:${JSON.stringify(seen)}`);
+        }
+        await evaluate(`(() => {
+          hideToast();
+          const sc = document.querySelector("#scroll-area"); if (sc) sc.scrollTop = 0;
+          if (window.scrollTo) window.scrollTo(0, 0);
+        })()`);
+        await waitFor(hidden("#toast"), "触控扫描 toast 已隐藏");
+        await gotoTab("cases");
+        await click(".topbar-panetoggle", "顶栏任务区切换钮");
+        await waitFor(`document.querySelector("#app").classList.contains("task-collapsed") && !${shown("#taskpanel")}`, "390 任务区复位收起");
+        await gotoTab("settings");
+        return `逐页签扫描 ${perTab.reduce((s, x) => s + x.count, 0)} 个可见交互元素(${perTab.map(x => `${x.tab}:${x.count}`).join(", ")})均 ≥44px(.row-sel-hit 44×44);window 滚动 ${btScan.y}px 显示 .back-top(${btScan.w}×${btScan.h})且点击复顶;覆盖 .toast-act/输入等`;
+      });
     }
     for (const theme of THEMES) {
       if ((await evaluate("__smoke.theme()")) !== theme) {
@@ -1266,12 +2122,14 @@ async function journey7() {
       for (const [tab, spec] of Object.entries(TABS)) {
         await check(`7.${vp.width}.${theme}.${tab}`, `${vp.width}px · ${THEME_CN[theme]} · ${spec.title}:导航可用且无横向溢出`, async () => {
           await gotoTab(tab);
+          if (tab === "cases") await waitCaseFormSettled();
           await settle();
           const o = await evaluate("__smoke.overflow()");
           if (o.scrollWidth > o.clientWidth + 1) {
             throw new Error(`出现横向溢出:document.documentElement.scrollWidth ${o.scrollWidth} > 视口 ${o.clientWidth} + 1;越界元素:${await evaluate("__smoke.overflowOffenders()")}`);
           }
-          return `点侧栏切到「${spec.title}」成功;scrollWidth ${o.scrollWidth} ≤ 视口 ${o.clientWidth} + 1`;
+          const c = await tabConclusion(tab, `7.${vp.width}.${theme}.${tab} ${spec.title}`, ONE_REPORT_EXPECT[tab]);
+          return `点侧栏切到「${spec.title}」成功;scrollWidth ${o.scrollWidth} ≤ 视口 ${o.clientWidth} + 1;结论「${c.main.slice(0, 34)}…」+ 唯一主操作首屏内`;
         });
         await check(`7.${vp.width}.${theme}.${tab}.shot`, `${vp.width}px · ${THEME_CN[theme]} · ${spec.title}:截图`, async () => {
           await settle();
@@ -1329,6 +2187,82 @@ async function journey7() {
         }
       }
     }
+    await check(`7.${vp.width}.loop`, `${vp.width}px:四站闭环单灯四态、aria-label、宽四列/窄纵向闭环几何与方向标记`, async () => {
+      await gotoTab("dashboard");
+      await waitFor(`${shown("#tab-dashboard .loop .station")} && __smoke.count("#tab-dashboard .loop .station") === 4`, "闭环四站可见");
+      await settle();
+      const info = await evaluate("__smoke.loopInfo()");
+      if (info.error) throw new Error(info.error);
+      if (info.count !== 4) throw new Error(`闭环应有 4 站,实际 ${info.count}`);
+      if (info.flowDots !== 3) throw new Error(`运行态应有 3 个车流点,实际 ${info.flowDots}`);
+      if (info.ringBeforeStyle !== "dashed") throw new Error(`闭环外圈应为虚线车道,实际 border-style=${info.ringBeforeStyle}`);
+      if (!info.loopback.shown || !info.loopback.text) throw new Error(`回流回路不可见或缺文案:${JSON.stringify(info.loopback)}`);
+      for (const [i, st] of info.stations.entries()) {
+        if (st.lightsCount !== 1 || st.lampCount !== 1) {
+          throw new Error(`第 ${i + 1} 站应有且仅有一盏灯,实际灯头 ${st.lightsCount} / 灯 ${st.lampCount}`);
+        }
+        const tone = st.lampClass.split(/\s+/).find(c => ["g", "a", "r", "off"].includes(c));
+        if (!tone) throw new Error(`第 ${i + 1} 站灯色不在四态 g/a/r/off:${JSON.stringify(st.lampClass)}`);
+        if (!st.ariaLabel || !/^.+ · (已完成|需复核|进行中|未开始)$/.test(st.ariaLabel) || !st.ariaLabel.startsWith(st.title)) {
+          throw new Error(`第 ${i + 1} 站 aria-label 异常:${JSON.stringify(st.ariaLabel)}(站名 ${JSON.stringify(st.title)})`);
+        }
+        if (st.isCurrent !== (st.ariaCurrent === "step")) {
+          throw new Error(`第 ${i + 1} 站 is-current(${st.isCurrent}) 与 aria-current(${st.ariaCurrent}) 不一致`);
+        }
+        if (st.rect.w <= 0 || st.rect.h <= 0) throw new Error(`第 ${i + 1} 站几何尺寸为 0:${JSON.stringify(st.rect)}`);
+      }
+      const currents = info.stations.filter(s => s.ariaCurrent === "step");
+      if (currents.length > 1) throw new Error(`aria-current 只应在当前站(至多 1 个),实际 ${currents.length}`);
+      if (info.stations[0].tag !== "BUTTON" || info.stations[1].tag !== "BUTTON") {
+        throw new Error("前两站应为原生 button(可 Tab/Enter)");
+      }
+      if (info.stations[2].role !== "group" || info.stations[3].role !== "group") {
+        throw new Error("后两站应为 role=group");
+      }
+      const wide = vp.width === 1440;
+      if (wide) {
+        if (info.tracks !== 4) throw new Error(`1440 闭环应四列,实际 tracks=${info.tracks} cols=${JSON.stringify(info.cols)}`);
+        const tops = info.stations.map(s => s.rect.top);
+        if (Math.max(...tops) - Math.min(...tops) > 2) throw new Error(`1440 四站未在同一行:${JSON.stringify(tops)}`);
+        const lefts = info.stations.map(s => s.rect.left);
+        for (let i = 1; i < 4; i++) if (!(lefts[i] > lefts[i - 1])) throw new Error(`1440 四站未自左向右排列:${JSON.stringify(lefts)}`);
+        for (let i = 0; i < 3; i++) {
+          if (!String(info.stations[i].after).includes("→")) {
+            throw new Error(`宽闭环第 ${i + 1} 站缺 → 方向标记:${info.stations[i].after}`);
+          }
+        }
+      } else {
+        if (info.tracks !== 1) throw new Error(`${vp.width} 闭环应纵向单列,实际 tracks=${info.tracks} cols=${JSON.stringify(info.cols)}`);
+        const tops = info.stations.map(s => s.rect.top);
+        for (let i = 1; i < 4; i++) if (!(tops[i] > tops[i - 1])) throw new Error(`${vp.width} 四站未纵向排列:${JSON.stringify(tops)}`);
+        for (let i = 0; i < 3; i++) {
+          if (!String(info.stations[i].after).includes("↓")) {
+            throw new Error(`${vp.width} 窄闭环第 ${i + 1} 站缺 ↓ 方向标记:${info.stations[i].after}`);
+          }
+        }
+      }
+      return `四站单灯(${info.stations.map(s => s.lampClass.replace(/^lamp\s*/, "")).join("/")}),aria-label "${info.stations[0].ariaLabel}" 等一致;${wide ? "四列 + →" : "纵向单列 + ↓"} 闭合环路与回流可见`;
+    });
+    if (vp.width === 1440) {
+      await check("7.1440.backtop", "1440px:#scroll-area 滚动 >420 显示 .back-top,点击后内部滚动量复位到 0", async () => {
+        await gotoTab("dashboard");
+        await waitFor(`__smoke.count("#tab-dashboard .kpis .kpi") >= 4`, "看板渲染完成");
+        await settle();
+        const st = await evaluate(`(() => {
+          const sc = document.querySelector("#scroll-area");
+          sc.scrollTop = 600;
+          return { scrollTop: Math.round(sc.scrollTop) };
+        })()`);
+        if (st.scrollTop <= 420) throw new Error(`1440 看板可滚动量不足 420px:${JSON.stringify(st)}`);
+        await waitFor(`document.querySelector("#back-top").classList.contains("show") && ${shown("#back-top")}`, "1440 .back-top 可见", 2000);
+        await click("#back-top", "回到顶部按钮");
+        await waitFor(`(() => {
+          const sc = document.querySelector("#scroll-area"), bt = document.querySelector("#back-top");
+          return sc.scrollTop === 0 && !bt.classList.contains("show");
+        })()`, "1440 点 #back-top 后 #scroll-area 复位到 0 并隐藏按钮", 3000);
+        return `#scroll-area 滚动 ${st.scrollTop}px → .back-top.show;点击后 scrollTop=0 且按钮隐藏`;
+      });
+    }
   }
 }
 
@@ -1382,6 +2316,62 @@ async function journeyInteractions() {
     return `已存 ${file}`;
   });
 
+  await check("10.cmdk.keys", "命令面板键盘可达:ARIA 属性随输入/方向键更新,Enter 执行选中项", async () => {
+    await waitFor(`document.querySelector("#cmdk-mask").classList.contains("hidden") && !document.querySelector("#cmdk-mask").classList.contains("closing")`,
+      "上一轮命令面板退场动画完全结束", 2000);
+    await click(".topbar-cmdk", "顶栏「搜索 / 命令」按钮");
+    await waitFor(`${shown("#cmdk-mask")} && ${shown("#cmdk-input")} && document.activeElement && document.activeElement.id === "cmdk-input"`,
+      "命令面板打开且输入框聚焦", 8000);
+    const init = await evaluate(`(() => {
+      const input = document.querySelector("#cmdk-input"), list = document.querySelector("#cmdk-list");
+      const first = document.querySelector("#cmdk-list .cmdk-item");
+      return { role: input.getAttribute("role"), controls: input.getAttribute("aria-controls"),
+        expanded: input.getAttribute("aria-expanded"), active: input.getAttribute("aria-activedescendant"),
+        listRole: list.getAttribute("role"), n: document.querySelectorAll("#cmdk-list .cmdk-item").length,
+        firstId: first && first.id, firstRole: first && first.getAttribute("role"),
+        firstSel: first && first.getAttribute("aria-selected") };
+    })()`);
+    expectEq(init.role, "combobox", "cmdk 输入框 role");
+    expectEq(init.controls, "cmdk-list", "cmdk aria-controls");
+    expectEq(init.expanded, "true", "cmdk aria-expanded");
+    expectEq(init.listRole, "listbox", "cmdk 列表 role");
+    if (!(init.n > 0)) throw new Error("命令面板选项为空");
+    expectEq(init.active, "cmdk-opt-0", "初始 aria-activedescendant");
+    expectEq(init.firstId, "cmdk-opt-0", "首项 id");
+    expectEq(init.firstRole, "option", "首项 role");
+    expectEq(init.firstSel, "true", "首项 aria-selected");
+    await keyTap("ArrowDown", "ArrowDown", 40);
+    await waitFor(`document.querySelector("#cmdk-input").getAttribute("aria-activedescendant") === "cmdk-opt-1"`,
+      "方向键后 aria-activedescendant 更新到第二项", 4000);
+    const moved = await evaluate(`(() => {
+      const items = [...document.querySelectorAll("#cmdk-list .cmdk-item")];
+      return { sel: items.slice(0, 2).map(el => el.getAttribute("aria-selected")), secondId: items[1] && items[1].id };
+    })()`);
+    expectEq(moved.secondId, "cmdk-opt-1", "第二项 id");
+    expectEq(moved.sel, ["false", "true"], "方向键后前两项 aria-selected");
+    await page.send("Input.insertText", { text: "设置" });
+    await waitFor(`document.querySelector("#cmdk-input").value === "设置" && __smoke.count("#cmdk-list .cmdk-item") >= 1`,
+      "输入过滤后命令项更新", 4000);
+    const filtered = await evaluate(`(() => {
+      const input = document.querySelector("#cmdk-input");
+      const items = [...document.querySelectorAll("#cmdk-list .cmdk-item")];
+      return { active: input.getAttribute("aria-activedescendant"), expanded: input.getAttribute("aria-expanded"),
+        firstId: items[0] && items[0].id, firstSel: items[0] && items[0].getAttribute("aria-selected"),
+        text: items[0] ? items[0].textContent.trim() : "" };
+    })()`);
+    if (!/设置/.test(filtered.text)) throw new Error(`过滤后首项不是设置页:${JSON.stringify(filtered.text)}`);
+    expectEq(filtered.active, "cmdk-opt-0", "过滤后 aria-activedescendant 重置");
+    expectEq(filtered.expanded, "true", "过滤后 aria-expanded");
+    expectEq(filtered.firstId, "cmdk-opt-0", "过滤后首项 id");
+    expectEq(filtered.firstSel, "true", "过滤后首项 aria-selected");
+    await keyTap("Enter", "Enter", 13, "\r");
+    await waitFor(`${activeTab("settings")} && document.querySelector("#cmdk-mask").classList.contains("hidden") && document.querySelector("#cmdk-input").getAttribute("aria-expanded") === "false"`,
+      "Enter 执行设置页并关闭命令面板", 6000);
+    const closed = await evaluate(`({ active: document.querySelector("#cmdk-input").getAttribute("aria-activedescendant") })`);
+    if (closed.active) throw new Error(`命令面板关闭后 aria-activedescendant 未清除:${closed.active}`);
+    return `combobox/listbox/option ARIA 初始与 ↑↓/过滤更新正确;Enter 执行「设置」并关闭(aria-expanded=false)`;
+  });
+
   await check("10.btn-states", "按钮 hover / active / focus-visible 截图", async () => {
     await gotoTab("analyze");
     await waitFor(`${shown("#tab-analyze .btn")}`, "分析按钮可见");
@@ -1429,14 +2419,33 @@ async function journeyInteractions() {
     return `已存 ${collapsedFile} / ${expandedFile}`;
   });
 
-  await check("10.toast-undo", "toast 撤销态截图(8s 撤销按钮)", async () => {
-    await evaluate('toast("已沉淀 rc-0001 并加入评测集", false, { actionLabel: "撤销", duration: 8000 })');
-    await waitFor(`document.querySelector("#toast").classList.contains("show") && ${shown("#toast")}`,
+  await check("10.toast-undo", "toast 撤销态截图(8s 撤销按钮)及隐藏后 .toast-act 不可聚焦", async () => {
+    await evaluate(`hideToast(); toast("已沉淀 rc-0001 并加入评测集", false, { actionLabel: "撤销", duration: 8000 })`);
+    await waitFor(`document.querySelector("#toast").classList.contains("show") && ${shown("#toast")} && ${shown("#toast .toast-act")}`,
       "带撤销按钮的 toast 可见");
+    await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
+    const t = await evaluate("__smoke.toastCheck()");
+    if (t.role !== "status" || t.ariaLive !== "polite") {
+      throw new Error(`toast 缺读屏播报属性:role=${JSON.stringify(t.role)},aria-live=${JSON.stringify(t.ariaLive)}`);
+    }
+    if (t.backdropFilter && t.backdropFilter !== "none") throw new Error(`toast 仍有 backdrop-filter:${t.backdropFilter}`);
+    if (t.actionCount !== 1 || t.actionText !== "撤销") throw new Error(`toast 动作按钮异常:${JSON.stringify(t.actionText)}`);
+    if (t.overlaps.length) throw new Error(`toast 遮挡可见表单控件:${t.overlaps.join(", ")}`);
     await settle();
     const file = await screenshot("interaction-toast-undo");
-    await evaluate('document.querySelector("#toast").classList.remove("show")');
-    return `已存 ${file}`;
+    await evaluate("hideToast()");
+    await waitFor(`${hidden("#toast")} && document.querySelector("#toast").hidden === true`, "hideToast 后 toast 隐藏");
+    const after = await evaluate(`(() => {
+      const box = document.querySelector("#toast");
+      const act = box.querySelector(".toast-act");
+      let focusable = 0;
+      if (act) { act.focus(); if (document.activeElement === act) focusable = 1; }
+      return { act: !!act, focusable, inert: !!box.inert, hidden: !!box.hidden,
+        activeInToast: !!document.activeElement && box.contains(document.activeElement) };
+    })()`);
+    if (!after.hidden || !after.inert) throw new Error(`toast 隐藏后应为 hidden+inert:${JSON.stringify(after)}`);
+    if (after.focusable || after.activeInToast) throw new Error(`toast 隐藏后 .toast-act 仍可聚焦:${JSON.stringify(after)}`);
+    return `已存 ${file};隐藏后 .toast-act 不在 DOM/不可聚焦(#toast hidden+inert)`;
   });
 
   await check("10.skeleton", "骨架屏 300ms 延迟态截图", async () => {

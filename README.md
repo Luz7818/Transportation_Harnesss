@@ -78,7 +78,7 @@ python scripts/verify.py                     # 端到端不变量校验,预期 V
 | 🧪 跑评测 | 重放整个评测集、逐条判分、归档报告 | `python scripts/run_eval.py --version v2` |
 | 🔁 一键自进化 | 基线测量 → 逐版本验证 → 回归检查 → 归档 | `python -m harness.evolve` |
 | 📥 沉淀 badcase | 反馈 → 可重放用例,自动进评测集 | 看板「Case 管理」或 `POST /api/cases` |
-| 📊 看板(PWA) | 得分趋势、进化时间线回放、逐用例差分 | 浏览器打开 `/`,文档中心 `/help` |
+| 📊 看板(PWA) | 结论先行、四站闭环状态、得分趋势、进化时间线回放、逐用例差分、可撤销 toast | 浏览器打开 `/`,文档中心 `/help` |
 | 📱 微信小程序 | 外业现场提交 badcase、手机回看结果 | 微信开发者工具导入 `miniprogram/` |
 | 🐍 Python SDK / CLI | 程序化调用、CI 里守回归 | `pip install ./sdk` → `harness-client eval --version v2`;守回归 `harness-client compare --a <基线报告> --b <新报告>`(有回归退出码 1) |
 | 🤖 LLM 智能层 | 草稿助手、LLM-as-Judge、失败诊断双智能体 | 见 [docs/LLM.md](docs/LLM.md),全部可降级 |

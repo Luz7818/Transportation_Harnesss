@@ -333,6 +333,17 @@ class TestAnalyzeAndCompare:
         assert resp.status_code == 400
         assert "evalset" in resp.json()["detail"]
 
+    def test_report_detail_carries_report_id(self, authed_client, hermetic_storage):
+        """GET /api/reports/{id} 响应必须带回 report_id:详情标题/结论副标题/对比/导出全靠它。"""
+        authed_client.post("/api/eval/run", json={"version": "v2"})
+        listed = authed_client.get("/api/reports").json()
+        assert listed and listed[0].get("report_id")
+        rid = listed[0]["report_id"]
+        resp = authed_client.get(f"/api/reports/{rid}")
+        assert resp.status_code == 200
+        assert resp.json().get("report_id") == rid, (
+            f"报告详情响应缺 report_id(应为 {rid!r}):keys={sorted(resp.json())}")
+
     def test_report_id_traversal_rejected(self, authed_client):
         resp = authed_client.get("/api/reports/..%2F..%2Fwebapp%2Fauth")
         assert resp.status_code in (400, 404)
