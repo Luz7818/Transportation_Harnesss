@@ -88,6 +88,7 @@
 建议优化项 / 推荐开发顺序 / 是否发现架构问题——然后等待确认。
 
 - 工作区级纪律不在本清单里：新增/摆放文件与目录先读 `../文档标准/项目整体规范.md` §2.3（最小根判断顺序）；跨仓耦合与 Git 纪律见其 §八。
+
 ## Git 索引
 
 - Git 规范：[docs/GIT.md](docs/GIT.md)（评测归档的处理规则、敏感信息绝不入库、CI、
@@ -97,7 +98,7 @@
 
 | 项 | 值 | 复核命令 |
 | --- | --- | --- |
-| 测试 | `538 例`(2026-12-16 `--collect-only` 实测;全量 `python -m pytest` 由发布流程统一执行,耗时受机器负载影响在 15–100 s 间浮动,含真起 uvicorn 的 SDK 用例;耗时别当判据) | `python -m pytest` |
+| 测试 | `538 例`(2026-12-16 `--collect-only` 实测;全量 `python -m pytest` 由发布流程统一执行,耗时受机器负载影响在 15–202 s 间浮动——2026-12-17 本机实测 201.57 s,含真起 uvicorn 的 SDK 用例;耗时别当判据) | `python -m pytest` |
 | 测试分布 | 23 个文件共 538 例,最大 `test_tokens.py` 134 例、`test_webapp.py` 62 例、`test_llm.py` 55 例 | `python -m pytest --collect-only -q` |
 | 静态检查 | `All checks passed!`,退出码 0 | `ruff check .` |
 | 端到端校验 | `VERIFY PASS`,退出码 0;雨天评测集同样 PASS | `python scripts/verify.py` |

@@ -6,7 +6,7 @@
 
 - 单 `main` 分支，推 `main` 触发 CI（`ci.yml`：ruff → pytest → verify → check_release）。
 - **一批一提交**；端点改动与 `openapi.json`/`docs/API.md`/`help.html`/SDK 的同步必须在
-  同一次提交里（关键约定 4）。
+  同一次提交里（见 `AGENTS.md`「文档维护规则」的「端点/请求体变化」一行）。
 - 评测归档的处理规则：`harness.evolve`/`run_eval.py` 试跑后新增的 `reports/` 文件，
   **要么一起提交（归档即历史），要么删干净再提交**，别留下半套不一致的归档。
 

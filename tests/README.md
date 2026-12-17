@@ -83,7 +83,8 @@ python -m pytest --collect-only -q             # 只看分布
   python -m ruff check .                                            # 静态检查同样覆盖本目录
   ```
 
-  单独 `python -m pytest tests/test_sdk.py -q` 会得到 1 error（`HarnessAuthError: [401] 用户名或密码错误`），见「已知限制」。
+  单独 `python -m pytest tests/test_sdk.py -q` 可独立运行：`server_url` 夹具把 `AUTH_FILE` 与
+  `_AUTH_STORE` 隔离到临时文件，不读本机 `webapp/auth.json`；别拆该夹具，见「已知限制」。
 
 ## 别动
 
@@ -130,9 +131,9 @@ python -m pytest --collect-only -q             # 只看分布
 
 ## 已知限制
 
-- `python -m pytest tests/test_sdk.py` 单独跑会得到 1 个 error（登录夹具读到本机
-  `webapp/auth.json`）；原因与绕开办法写在 [AGENTS.md](../AGENTS.md) 的「已知坑」。
+- `tests/test_sdk.py` 的 `server_url` 夹具会把 `AUTH_FILE` 与模块级 `_AUTH_STORE` 换到临时文件
+  （1.6.0 起）；拆掉它单独跑就会读到本机 `webapp/auth.json` 而 401，所以它不能拆（见 [AGENTS.md](../AGENTS.md) 的「已知坑」）。
 - `tests/test_pwa.py` 需要 `Pillow`（在 `pyproject.toml` 的 `[dev]` 组），`tests/test_sdk.py` 需要
   已 `pip install ./sdk`：两者都是「干净环境必须显式装、胖环境看不出缺」的依赖，CI 里已各占一步。
-- 全量耗时随机器负载浮动很大（历史实测 `in 15.58s`、`in 62.9s`、`in 97.63s`，复核：`python -m pytest` 末行；
+- 全量耗时随机器负载浮动很大（历史实测 `in 15.58s`、`in 62.9s`、`in 97.63s`、`in 201.57s`，复核：`python -m pytest` 末行；
   别把它当断言），大头是 SDK 那个真起 uvicorn 的模块级夹具。

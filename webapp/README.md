@@ -60,7 +60,8 @@ PNG 与 `logo-lockup.svg`/`banner.svg` 是 `generate_pwa_icons.py` 每次都会�
 | settings | `GET/PUT /api/settings` |
 | pages | `GET /`、`GET /help`、`GET /sw.js`（后者 `include_in_schema=False`，不进 OpenAPI） |
 
-鉴权裁决顺序与 `/api/settings` 的例外，照代码写在 [AGENTS.md](../AGENTS.md) 的「鉴权事实」；
+鉴权裁决顺序与 `/api/settings` 的例外，照代码写在 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)
+的「鉴权事实」；
 逐端点的请求/响应字段在 [docs/API.md](../docs/API.md)。这里只补三条只有读码才知道的事实：
 
 - `/api/settings` 在中间件里被**豁免**通用 401（否则本机未登录用户只会看到「请先登录」而拿不到可操作指引），

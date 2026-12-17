@@ -58,7 +58,7 @@
 
   界面行为只能在微信开发者工具里导入 `miniprogram/` 人工回归：登录 → 逐个点开 4 个 Tab → 沉淀一条 case。
 - **改了后端契约**：这里要同步的通常是 `utils/api.js` 的错误分支与页面里的字段名；
-  同一次改动还要落到 `docs/API.md`、`webapp/static/help.html`、`sdk/`（约定见 [AGENTS.md](../AGENTS.md) 关键约定 4）。
+  同一次改动还要落到 `docs/API.md`、`webapp/static/help.html`、`sdk/`（约定见 [AGENTS.md](../AGENTS.md)「文档维护规则」的「端点/请求体变化」一行）。
 
 ## 别动
 

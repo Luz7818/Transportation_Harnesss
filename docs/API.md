@@ -37,7 +37,7 @@ Transportation Harness 的全部能力通过一套 REST API 暴露,网页看板�
 
 | 顺序 | 凭据 | 给谁用 | 来源 |
 | --- | --- | --- | --- |
-| 1 | `X-API-Token: <AUTH_TOKEN>` | SDK / 脚本 / CI / 小程序(机器通道) | 服务端启动时 `AUTH_TOKEN=<强随机串>`;未设置则此项不参与 |
+| 1 | `X-API-Token: <AUTH_TOKEN>` | SDK / 脚本 / CI / 外部系统（机器通道） | 服务端启动时 `AUTH_TOKEN=<强随机串>`;未设置则此项不参与 |
 | 2 | `Authorization: Bearer <会话令牌>` | 小程序等**带不了 Cookie** 的客户端 | `POST /api/auth/login` 响应体的 `token` 字段 |
 | 3 | `harness_session` Cookie | 网页看板 | 登录时由服务端 `Set-Cookie`(HttpOnly,7 天) |
 
@@ -146,7 +146,7 @@ Bearer 与 Cookie 两种会话凭据都能在这里换出用户名。
 2. 请求由**本机直连**(TCP 对端为 `127.0.0.1`/`::1`,且不带 `Forwarded`/`X-Forwarded-For`/`X-Real-IP`
    —— 反代之后对端恒为 `127.0.0.1`,故经代理的请求一律要求会话)。
 
-`X-API-Token` 机器令牌**不**在本接口生效:它与小程序等客户端共用,拿它就能改服务器配置。
+`X-API-Token` 机器令牌**不**在本接口生效:它面向脚本 / SDK / CI 等机器客户端,拿它就能改服务器配置。
 
 ### GET /api/settings — 配置快照
 
@@ -207,8 +207,9 @@ cases/evalsets/reports,拨测频率别配得太高;编排器探针请用下面�
   "app_version": "2.4.1",
   "auth_mode": "login",
   "default_credentials": true,   // true = 初始口令未改:业务接口处于 403 门禁状态(见「鉴权方式」第 0 步)
-  "versions": ["v0", "v1", "v2"],
-  "case_count": 16, "evalset_count": 2, "report_count": 3
+  "versions": ["v0", "v1", "v2", "v3"],
+  "case_count": 18, "case_corrupt": 0,   // case_corrupt = 加载失败被跳过的损坏用例数
+  "evalset_count": 2, "report_count": 18
 }
 ```
 
@@ -371,6 +372,7 @@ checks 的 `type` 取值:
 | `recommendations` | 每个拥堵/严重拥堵路段必须有处置建议 | — |
 | `congested_empty` | 拥堵路段列表应为空(空数据降级) | — |
 | `conclusion_keyword` | 结论文本须覆盖关键词(启发式 judge,可替换为 LLM) | `keywords[]` |
+| `conclusion_quality` | 结论文本由 LLM 按评分细则(覆盖性/可执行性/简洁性)打 0~1 分,`>= min_score` 才算通过(未配密钥走离线 Mock) | `min_score?` |
 
 ### POST /api/cases/batch-delete — 批量删除
 
@@ -453,7 +455,7 @@ Markdown + JSON 报告。请求体可省略(兼容旧客户端,默认 baseline=v
 }
 ```
 
-错误:`404` 未知基线版本或评测集;`400` 评测集为空(不归档 0/0 报告);`409` 自进化循环正在运行中。
+错误:`404` 未知基线版本或评测集;`400` 基线已是最末登记版本（其后没有待验证版本）或评测集为空(不归档 0/0 报告);`409` 自进化循环正在运行中。
 
 ### GET /api/cases/{case_id} — 单条 replaycase 详情
 
@@ -590,7 +592,7 @@ LLM 故障时该检查降级为"未通过 + 原因可见",不影响整轮评测�
 | `409` | 冲突 | 自进化循环正在运行,重复触发 |
 | `429` | 请求被限流 | 登录连续失败 5 次,账号锁定 10 分钟 |
 | `502` | 上游调用失败 | LLM 端点不可用或输出未过校验(智能层接口) |
-| `500` | 服务器内部错误 | 未预期异常,响应含异常类型便于排查 |
+| `500` | 服务器内部错误 | 未预期异常,响应固定为通用提示「服务器内部错误,详情见服务端日志」,异常细节只进服务端日志 |
 
 ---
 
@@ -620,7 +622,8 @@ curl -s "$BASE/api/compare?a=report_v1_…&b=report_v2_…" -H "$H"
 ## 客户端集成
 
 **Python SDK(推荐)**:`pip install ./sdk` 后导入名 `harness_client`,
-除 `/api/settings`(服务器本机运行时配置,不认机器令牌故不入 SDK)外方法与端点一一对应,
+除 `/api/settings`(服务器本机运行时配置,不认机器令牌故不入 SDK)与两条拨测路由 `/healthz` `/readyz`
+外方法与端点一一对应,
 评测结果/版本对比返回强类型模型,自带 `harness-client` 命令行;
 完整示例见 [INTEGRATION](INTEGRATION.md)。原生 HTTP 备选:
 

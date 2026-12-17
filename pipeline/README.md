@@ -31,10 +31,11 @@
 → `{'base': 10, 'empty': 0, 'evening_peak': 10, 'incident': 10, 'missing_volume': 11, 'rain_peak': 10}`。
 
 读它的只有 `harness/storage.py` 的 `DATA_DIR`（`load_dataset()` 按名取文件、`list_datasets()` 遍历 glob），
-`webapp/app.py:407` 的「未知数据集」报错与 `:470` 的 `/readyz` 检查也用它；**唯一的写通道是
+`webapp/app.py:429` 的「未知数据集」报错与 `:518` 的 `/readyz` 检查也用它；**唯一的写通道是
 `scripts/import_dataset.py` 的数据集摄取 CLI**（校验 + 原子写,2.3.0 起的「新数据源」扩展点）——
 除此之外它是手工维护的资产
-（复核，在仓库根执行：`grep -rn "DATA_DIR" --include=*.py . | grep -v __pycache__` → 12 行,
+（复核，在仓库根执行：`grep -rn "DATA_DIR" --include=*.py . | grep -v __pycache__` → 19 行,
+`harness/storage.py` 3 行、`webapp/app.py` 2 行，其余在 `scripts/` 与 `tests/`；
 写只有 `scripts/import_dataset.py` 的 `storage._write_json(target, doc)` 一处）。
 `python scripts/backup.py` 会把它与 `cases/`、`evalsets/`、`reports/` 一起打包。字段与口径见下一节。
 

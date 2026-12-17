@@ -47,10 +47,11 @@
   python -m pytest
   ```
 
-  单独 `python -m pytest tests/test_sdk.py -q` 会得到 1 个 error（`[401] 用户名或密码错误`），
-  那是夹具读本机 `webapp/auth.json` 的已知坑，不是你改坏的；原因与绕法见 [AGENTS.md](../AGENTS.md) 的「已知坑」。
+  单独 `python -m pytest tests/test_sdk.py -q` 可独立运行：`server_url` 夹具已把 `AUTH_FILE` 与模块级
+  `_AUTH_STORE` 换到临时文件（夹具别拆，拆了会读到本机 `webapp/auth.json` 而 401，见 [AGENTS.md](../AGENTS.md) 的「已知坑」）。
 - **改了端点或请求体字段**：同一次提交里 `python scripts/export_openapi.py` → `docs/API.md` →
-  `webapp/static/help.html` → 这里的 `client.py`（见 [AGENTS.md](../AGENTS.md) 关键约定 4），四处不许只改两处。
+  `webapp/static/help.html` → 这里的 `client.py`（见 [AGENTS.md](../AGENTS.md)「文档维护规则」的
+  「端点/请求体变化」一行），四处不许只改两处。
 
 ## 别动
 

@@ -123,12 +123,12 @@ with httpx.Client(base_url=BASE,
 | --- | --- | --- |
 | 400 | 请求参数不合法 | 路径不存在于数据集 / 等级枚举外 / ID 不存在 / `.env` 值非法 |
 | 401 | 未授权 | 三种凭据(X-API-Token / Bearer 会话令牌 / Cookie)都缺失或不正确;会话过期 |
-| 403 | 已识别但无权 | 仅 `/api/settings`:总开关未开启,或既非本机直连也无已鉴权会话 |
+| 403 | 已识别但无权 | 初始口令未改(`default_credentials=true`)时全部业务接口 403;或 `/api/settings`:总开关未开启,或既非本机直连也无已鉴权会话 |
 | 404 | 资源不存在 | 未知版本 / 评测集 / 报告 ID |
 | 409 | 冲突 | 一键自进化正在运行(互斥锁) |
 | 429 | 登录限流 | 10 分钟内连续 5 次登录失败 |
 | 502 | 上游故障 | LLM 智能层调用失败(未配 Key 时为离线 Mock,不会出现) |
-| 500 | 服务器内部错误 | 已捕获为 JSON `detail`,请附日志反馈 |
+| 500 | 服务器内部错误 | 响应为通用 JSON `detail`(不暴露异常细节),请附服务端日志反馈 |
 
 限流说明:登录接口内置失败锁定(5 次/10 分钟);**通用请求限流由部署侧网关
 (Nginx `limit_req` 等)负责**,应用层保持无状态横向扩展友好。
@@ -136,7 +136,7 @@ with httpx.Client(base_url=BASE,
 ## 6. OpenAPI 与代码生成
 
 - 规范文件:仓库内 `docs/openapi.json`(OpenAPI 3.1,31 路径,按
-  auth/metadata/analysis/cases/eval/reports/llm/settings 分组),由
+  auth/metadata/pages/analysis/cases/eval/reports/llm/settings 分组),由
   `python scripts/export_openapi.py` 重新生成;
 - Postman/Apifox:Import → 选择该 JSON,即可获得全部端点的可调试集合;
 - 代码生成:`openapi-generator generate -i docs/openapi.json -g <语言>` 可产出

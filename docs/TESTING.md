@@ -18,7 +18,7 @@
 
 ```bash
 ruff check .
-python -m pytest                       # 全量 538 例(collect-only 实测;15–100 s 浮动,含真起 uvicorn 的 SDK 用例)
+python -m pytest                       # 全量 538 例(collect-only 实测;耗时随机器负载浮动,实测 15.6–201.6 s,含真起 uvicorn 的 SDK 用例)
 python scripts/verify.py               # VERIFY PASS;雨天评测集同样 PASS
 python scripts/check_release.py        # RELEASE CHECK PASS
 ```

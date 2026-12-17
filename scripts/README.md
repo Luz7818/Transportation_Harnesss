@@ -65,7 +65,7 @@ python scripts/run_eval.py --version v1 --md
 python scripts/run_eval.py --version v0 --evalset evalset_scenario_rain
 ```
 
-预期分别是 `13/13 通过(100.0%)`、额外一份 Markdown 归档、`0/3 通过(0.0%)`。
+预期分别是 `13/15 通过(86.7%)`、额外一份 Markdown 归档、`0/3 通过(0.0%)`。
 逐用例表格的「说明」列就是判分明细原文，例如 v0 那行
 `期望「拥堵」,实际「严重拥堵」; 期望 0.91±0.01,实际 2`。
 
@@ -76,9 +76,10 @@ python scripts/verify.py --evalset evalset_scenario_rain
 
 ```
 [1] 得分轨迹(evalset=evalset_v1,共 15 条 case)
-  PASS  v0 得分 1/13
-  PASS  v1 得分 11/13
-  PASS  v2 得分 13/13
+  PASS  v0 得分 1/15
+  PASS  v1 得分 11/15
+  PASS  v2 得分 13/15
+  PASS  v3 得分 15/15
 ...
 VERIFY PASS:最小闭环与两轮自进化结果全部符合预期。
 ```
@@ -164,7 +165,7 @@ python scripts/import_dataset.py 样例.json --source "合成快照"   # --name 
 - 不要给这些脚本加交互式提问：CI 与 cron 都直跑，任何等待输入都会挂住流水线。
 - `verify.py` 顶部那四个常量是 CI 第三步的判据本体：`SEED_CASE_IDS`（`rc-0001..0013`）、
   `SEED_V0_PASSED = {"rc-0013"}`、`SEED_V1_FAILED = {"rc-0009", "rc-0010"}`、`EXPECT_V2_GLOBAL_INDEX = 0.7944`（`TOL = 0.005`）。
-  为了让某次改动变绿去动它们等于拆门禁；要动得同时复核 `cases/` 与 `pipeline/data/`（见 [AGENTS.md](../AGENTS.md) 关键约定 10）。
+  为了让某次改动变绿去动它们等于拆门禁；要动得同时复核 `cases/` 与 `pipeline/data/`（见 [docs/TESTING.md](../docs/TESTING.md) 的「改动后的验证」与 [AGENTS.md](../AGENTS.md) 的「已知坑」）。
   核对（在仓库根执行）：`grep -n "^SEED_\|^EXPECT_V2\|^TOL" scripts/verify.py` → 5 行。
 - 8 个脚本开头那行 `sys.path.insert(0, 仓库根)` 不能删：`python scripts/x.py` 只把 `scripts/` 放进 `sys.path[0]`，
   删掉它连在仓库根跑都直接 `ModuleNotFoundError: No module named 'harness'`；`pyproject.toml` 给 `scripts/*.py`
